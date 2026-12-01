@@ -1,0 +1,70 @@
+import { contextBridge, ipcRenderer } from 'electron';
+import type {
+  FsChangeEvent,
+  LearningAssistAPI,
+  PdfAnnotation,
+  WorkspacePrefs
+} from '../src/types/ipc.js';
+
+const api: LearningAssistAPI = {
+  window: {
+    minimize: () => ipcRenderer.invoke('window:minimize'),
+    toggleMaximize: () => ipcRenderer.invoke('window:toggleMaximize'),
+    isMaximized: () => ipcRenderer.invoke('window:isMaximized'),
+    close: () => ipcRenderer.invoke('window:close'),
+    onMaximizedChange: (cb) => {
+      const listener = (_event: Electron.IpcRendererEvent, isMaximized: boolean) => cb(isMaximized);
+      ipcRenderer.on('window:maximized-changed', listener);
+      return () => ipcRenderer.removeListener('window:maximized-changed', listener);
+    }
+  },
+  workspace: {
+    getAppInfo: () => ipcRenderer.invoke('workspace:getAppInfo'),
+    pickDirectory: () => ipcRenderer.invoke('workspace:pickDirectory'),
+    open: (rootPath: string) => ipcRenderer.invoke('workspace:open', rootPath),
+    createSample: (targetDir?: string) => ipcRenderer.invoke('workspace:createSample', targetDir),
+    getTree: () => ipcRenderer.invoke('workspace:getTree'),
+    savePrefs: (prefs: WorkspacePrefs) => ipcRenderer.invoke('workspace:savePrefs', prefs),
+    onFsChanged: (cb) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: FsChangeEvent) => cb(payload);
+      ipcRenderer.on('workspace:fs-changed', listener);
+      return () => ipcRenderer.removeListener('workspace:fs-changed', listener);
+    }
+  },
+  fs: {
+    readText: (relPath: string) => ipcRenderer.invoke('fs:readText', relPath),
+    writeText: (relPath: string, content: string) => ipcRenderer.invoke('fs:writeText', relPath, content),
+    readBinary: (relPath: string) => ipcRenderer.invoke('fs:readBinary', relPath),
+    createFile: (parentRelPath: string, name: string, initialContent?: string) =>
+      ipcRenderer.invoke('fs:createFile', parentRelPath, name, initialContent),
+    createFolder: (parentRelPath: string, name: string) =>
+      ipcRenderer.invoke('fs:createFolder', parentRelPath, name),
+    renameEntry: (oldRelPath: string, newName: string) =>
+      ipcRenderer.invoke('fs:renameEntry', oldRelPath, newName),
+    moveEntry: (srcRelPath: string, destFolderRelPath: string) =>
+      ipcRenderer.invoke('fs:moveEntry', srcRelPath, destFolderRelPath),
+    deleteEntry: (relPath: string) => ipcRenderer.invoke('fs:deleteEntry', relPath),
+    savePastedImage: (noteRelPath: string, base64Data: string, ext: string) =>
+      ipcRenderer.invoke('fs:savePastedImage', noteRelPath, base64Data, ext)
+  },
+  db: {
+    search: (query: string) => ipcRenderer.invoke('db:search', query),
+    getAllTags: () => ipcRenderer.invoke('db:getAllTags'),
+    getFileTags: (relPath: string) => ipcRenderer.invoke('db:getFileTags', relPath),
+    setFileTags: (relPath: string, tags: string[]) => ipcRenderer.invoke('db:setFileTags', relPath, tags),
+    getFilesByTag: (tag: string) => ipcRenderer.invoke('db:getFilesByTag', tag),
+    getBacklinks: (relPath: string) => ipcRenderer.invoke('db:getBacklinks', relPath),
+    reindex: () => ipcRenderer.invoke('db:reindex')
+  },
+  annotations: {
+    list: (pdfRelPath: string) => ipcRenderer.invoke('annotations:list', pdfRelPath),
+    save: (pdfRelPath: string, items: PdfAnnotation[]) =>
+      ipcRenderer.invoke('annotations:save', pdfRelPath, items)
+  },
+  shell: {
+    openExternalEditor: (relPath: string) => ipcRenderer.invoke('shell:openExternalEditor', relPath),
+    revealInExplorer: (relPath: string) => ipcRenderer.invoke('shell:revealInExplorer', relPath)
+  }
+};
+
+contextBridge.exposeInMainWorld('learningAssist', api);
