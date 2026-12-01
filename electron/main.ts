@@ -70,6 +70,26 @@ async function recordRecentWorkspace(rootPath: string): Promise<void> {
   );
 }
 
+async function clearLastWorkspace(): Promise<void> {
+  const info = await readAppInfo();
+  await fs.mkdir(path.dirname(getAppConfigPath()), { recursive: true });
+  await fs.writeFile(
+    getAppConfigPath(),
+    JSON.stringify({ lastWorkspacePath: null, recentWorkspaces: info.recentWorkspaces }, null, 2),
+    'utf8'
+  );
+}
+
+async function closeWorkspaceInternal(): Promise<void> {
+  if (workspaceWatcher) {
+    await workspaceWatcher.close();
+    workspaceWatcher = null;
+  }
+  dbService.close();
+  currentWorkspaceRoot = null;
+  await clearLastWorkspace();
+}
+
 function requireWorkspaceRoot(): string {
   if (!currentWorkspaceRoot) {
     throw new Error('No active workspace opened');
@@ -203,6 +223,7 @@ function registerIpcHandlers(): void {
     return res.filePaths[0];
   });
   ipcMain.handle('workspace:open', (_e, rootPath: string) => openWorkspaceInternal(rootPath));
+  ipcMain.handle('workspace:close', () => closeWorkspaceInternal());
   ipcMain.handle('workspace:createSample', async (_e, targetDir?: string) => {
     let dir = targetDir;
     if (!dir) {

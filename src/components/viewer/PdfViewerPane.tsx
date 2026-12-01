@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import * as pdfjsLib from 'pdfjs-dist';
-import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist';
+import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
+import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
   ChevronLeft,
   ChevronRight,
@@ -15,7 +15,7 @@ import {
 import { useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
-  'pdfjs-dist/build/pdf.worker.min.mjs',
+  'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
   import.meta.url
 ).toString();
 
@@ -234,7 +234,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
       try {
         const bytes = await window.learningAssist.fs.readBinary(relPath);
         if (cancelled) return;
-        const task = pdfjsLib.getDocument({ data: bytes });
+        const task = pdfjsLib.getDocument({ data: new Uint8Array(bytes) });
         loadedDoc = await task.promise;
         if (cancelled) {
           await loadedDoc.destroy();

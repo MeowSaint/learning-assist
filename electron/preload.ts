@@ -22,6 +22,7 @@ const api: LearningAssistAPI = {
     getAppInfo: () => ipcRenderer.invoke('workspace:getAppInfo'),
     pickDirectory: () => ipcRenderer.invoke('workspace:pickDirectory'),
     open: (rootPath: string) => ipcRenderer.invoke('workspace:open', rootPath),
+    close: () => ipcRenderer.invoke('workspace:close'),
     createSample: (targetDir?: string) => ipcRenderer.invoke('workspace:createSample', targetDir),
     getTree: () => ipcRenderer.invoke('workspace:getTree'),
     savePrefs: (prefs: WorkspacePrefs) => ipcRenderer.invoke('workspace:savePrefs', prefs),

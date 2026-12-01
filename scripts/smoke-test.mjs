@@ -90,6 +90,19 @@ async function run() {
   assert.equal(anns.length, 1);
   assert.equal(anns[0].page, 2);
 
+  // 7. Verify pdfjs-dist legacy build parses sample PDF in Electron 35 without toHex errors
+  const { pathToFileURL } = await import('node:url');
+  const pdfjsLegacy = await import(pathToFileURL(${JSON.stringify(path.resolve('node_modules/pdfjs-dist/legacy/build/pdf.mjs'))}).href);
+  pdfjsLegacy.GlobalWorkerOptions.workerSrc = pathToFileURL(${JSON.stringify(path.resolve('node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs'))}).href;
+  const pdfBytes = new Uint8Array(fs.readFileSync(pdfPath));
+  const pdfDoc = await pdfjsLegacy.getDocument({ data: pdfBytes, verbosity: 0 }).promise;
+  assert.equal(pdfDoc.numPages, 2, 'Sample PDF has 2 pages');
+  const p1Text = (await (await pdfDoc.getPage(1)).getTextContent()).items.map((it: any) => it.str || '').join(' ');
+  const p2Text = (await (await pdfDoc.getPage(2)).getTextContent()).items.map((it: any) => it.str || '').join(' ');
+  assert.ok(p1Text.includes('Eigenvalues'), 'Page 1 text extracted');
+  assert.ok(p2Text.includes('Spectral Theorem'), 'Page 2 text extracted');
+  await pdfDoc.destroy();
+
   db.close();
   fs.writeFileSync(${JSON.stringify(resultJson)}, JSON.stringify({ ok: true, count }));
 }

@@ -23,10 +23,14 @@ function collectFiles(nodes: FileNode[]): FileNode[] {
 export const CommandPalette: React.FC = () => {
   const {
     commandPaletteOpen,
+    workspaceRoot,
     tree,
     vimEnabled,
     setCommandPaletteOpen,
     openFile,
+    openDirectoryDialog,
+    closeWorkspace,
+    createSampleWorkspace,
     setTheme,
     setDensity,
     setVimEnabled,
@@ -57,6 +61,28 @@ export const CommandPalette: React.FC = () => {
     }));
 
     const actionCommands: CommandItem[] = [
+      ...(workspaceRoot
+        ? [
+            {
+              id: 'ws:home',
+              label: '返回初始欢迎页（关闭当前工作区）',
+              badge: '工作区',
+              run: () => void closeWorkspace()
+            }
+          ]
+        : []),
+      {
+        id: 'ws:open',
+        label: '打开其他本地学习目录...',
+        badge: '工作区',
+        run: () => void openDirectoryDialog()
+      },
+      {
+        id: 'ws:sample',
+        label: '一键生成示例学习工作区',
+        badge: '工作区',
+        run: () => void createSampleWorkspace()
+      },
       {
         id: 'act:split',
         label: '切换单屏 / 双卡片分屏布局',
@@ -109,7 +135,22 @@ export const CommandPalette: React.FC = () => {
     return all.filter(
       (item) => item.label.toLowerCase().includes(q) || item.badge.toLowerCase().includes(q)
     );
-  }, [tree, query, vimEnabled, openFile, setTheme, setDensity, setVimEnabled, toggleSplit, toggleZenMode, showToast]);
+  }, [
+    workspaceRoot,
+    tree,
+    query,
+    vimEnabled,
+    openFile,
+    openDirectoryDialog,
+    closeWorkspace,
+    createSampleWorkspace,
+    setTheme,
+    setDensity,
+    setVimEnabled,
+    toggleSplit,
+    toggleZenMode,
+    showToast
+  ]);
 
   if (!commandPaletteOpen) return null;
 

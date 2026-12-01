@@ -97,6 +97,7 @@ export interface LearningAssistAPI {
     getAppInfo: () => Promise<AppInfo>;
     pickDirectory: () => Promise<string | null>;
     open: (rootPath: string) => Promise<WorkspaceOpenResult>;
+    close: () => Promise<void>;
     createSample: (targetDir?: string) => Promise<WorkspaceOpenResult | null>;
     getTree: () => Promise<FileNode[]>;
     savePrefs: (prefs: WorkspacePrefs) => Promise<void>;

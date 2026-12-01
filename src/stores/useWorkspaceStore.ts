@@ -122,6 +122,7 @@ export interface WorkspaceStoreState {
   initApp: () => Promise<void>;
   openDirectoryDialog: () => Promise<void>;
   openWorkspace: (rootPath: string) => Promise<void>;
+  closeWorkspace: () => Promise<void>;
   createSampleWorkspace: () => Promise<void>;
   refreshTree: () => Promise<void>;
   applyFsChange: (tree: FileNode[], tagsByFile: Record<string, string[]>) => void;
@@ -305,6 +306,34 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     } finally {
       set({ loadingWorkspace: false });
     }
+  },
+
+  closeWorkspace: async () => {
+    if (prefsSaveTimer) {
+      clearTimeout(prefsSaveTimer);
+      prefsSaveTimer = null;
+    }
+    await window.learningAssist.workspace.close();
+    const info = await window.learningAssist.workspace.getAppInfo();
+    set({
+      appInfo: info,
+      workspaceRoot: null,
+      tree: [],
+      tagsByFile: {},
+      panes: {
+        left: { tabs: [], activeTab: null },
+        right: { tabs: [], activeTab: null }
+      },
+      activePane: 'left',
+      dirtyFiles: {},
+      liveNoteContents: {},
+      pdfTargetPages: {},
+      annotationsByPdf: {},
+      pendingNoteInsert: null,
+      pendingJumpLine: null,
+      zenMode: false
+    });
+    get().showToast('已返回初始欢迎页');
   },
 
   createSampleWorkspace: async () => {
