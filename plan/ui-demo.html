@@ -1,0 +1,1743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>learningAssist — 浮岛卡片式工作台交互原型 (Demo)</title>
+  <style>
+    :root {
+      --canvas: #eaf0f7;
+      --surface: #ffffff;
+      --surface-alt: #f5f8fc;
+      --surface-hover: #edf2fa;
+      --text: #182230;
+      --text-muted: #5a6a80;
+      --text-soft: #8594a8;
+      --border: rgba(24, 34, 48, 0.09);
+      --border-strong: rgba(24, 34, 48, 0.16);
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --accent-glow: rgba(37, 99, 235, 0.32);
+      --green: #16a34a;
+      --green-soft: rgba(22, 163, 74, 0.13);
+      --amber: #d97706;
+      --amber-soft: rgba(217, 119, 6, 0.14);
+      --red: #dc2626;
+      --red-soft: rgba(220, 38, 38, 0.13);
+      --shadow: 0 4px 16px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+      --island-radius: 14px;
+      --island-gap: 10px;
+      --canvas-pad: 10px;
+      --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+      --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--canvas);
+      color: var(--text);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+      transition: background-color 0.25s ease, color 0.2s ease;
+    }
+
+    /* 密度模式 */
+    body[data-density="compact"] {
+      --island-gap: 6px;
+      --canvas-pad: 6px;
+      --island-radius: 10px;
+    }
+    body[data-density="comfortable"] {
+      --island-gap: 10px;
+      --canvas-pad: 10px;
+      --island-radius: 14px;
+    }
+    body[data-density="spacious"] {
+      --island-gap: 15px;
+      --canvas-pad: 14px;
+      --island-radius: 18px;
+    }
+
+    /* 整个工作台画布：所有模块间留白，边界永不直接相连 */
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+      padding: var(--canvas-pad);
+      gap: var(--island-gap);
+      transition: padding 0.2s ease, gap 0.2s ease;
+    }
+
+    /* 浮岛圆角方框基类 */
+    .island {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--island-radius);
+      box-shadow: var(--shadow);
+      transition: background-color 0.22s ease, border-color 0.2s ease, box-shadow 0.2s ease, border-radius 0.2s ease;
+      overflow: hidden;
+      min-width: 0;
+      min-height: 0;
+    }
+
+    .island.active-card {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow);
+    }
+
+    /* 顶栏 */
+    .topbar {
+      height: 46px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      gap: 12px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.2px;
+      white-space: nowrap;
+    }
+
+    .brand-badge {
+      width: 26px;
+      height: 26px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), #6366f1);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      font-size: 13px;
+      font-weight: 800;
+      box-shadow: 0 2px 8px var(--accent-glow);
+    }
+
+    .brand-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .preset-group {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: var(--surface-alt);
+      padding: 3px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .pill-btn {
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      padding: 4px 10px;
+      border-radius: 7px;
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.16s ease;
+      white-space: nowrap;
+      font-family: inherit;
+    }
+
+    .pill-btn:hover {
+      color: var(--text);
+      background: var(--surface-hover);
+    }
+
+    .pill-btn.active {
+      background: var(--surface);
+      color: var(--accent);
+      font-weight: 600;
+      box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+    }
+
+    .topbar-right {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    /* 背景色卡切换区 */
+    .theme-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--surface-alt);
+      padding: 4px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+    }
+
+    .theme-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-right: 2px;
+      white-space: nowrap;
+    }
+
+    .swatch {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      border: 2px solid rgba(128, 128, 128, 0.25);
+      cursor: pointer;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+      position: relative;
+    }
+
+    .swatch:hover { transform: scale(1.16); }
+    .swatch.active {
+      border-color: var(--accent);
+      transform: scale(1.15);
+      box-shadow: 0 0 0 2px var(--accent-soft);
+    }
+
+    .color-picker-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      padding-left: 4px;
+      border-left: 1px solid var(--border-strong);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .color-picker-wrap input[type="color"] {
+      width: 20px;
+      height: 20px;
+      border: none;
+      background: none;
+      padding: 0;
+      cursor: pointer;
+      border-radius: 50%;
+    }
+
+    .icon-btn {
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 12px;
+      font-family: inherit;
+      transition: all 0.15s ease;
+      white-space: nowrap;
+    }
+
+    .icon-btn:hover {
+      color: var(--text);
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+    }
+
+    .icon-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      border-color: var(--accent);
+    }
+
+    /* 中间工作台主体：横向布局，全部由独立圆角卡片 + 透明缝隙构成 */
+    .workspace-row {
+      flex: 1;
+      display: flex;
+      min-height: 0;
+      align-items: stretch;
+    }
+
+    /* 活动栏 */
+    .activity-bar {
+      width: 50px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 10px 6px;
+      gap: 8px;
+      margin-right: var(--island-gap);
+    }
+
+    .act-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      border: none;
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      display: grid;
+      place-items: center;
+      transition: all 0.15s ease;
+      position: relative;
+    }
+
+    .act-btn:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .act-btn.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+
+    .act-spacer { flex: 1; }
+
+    /* 左侧边栏 */
+    .left-sidebar {
+      width: 248px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .left-sidebar.collapsed,
+    .right-sidebar.collapsed {
+      display: none;
+    }
+
+    /* 透明缝隙拖拽手柄：宽度等于 island-gap，平时透明保留“边界不相连”视觉，悬停显露引导光条 */
+    .gap-resizer {
+      width: var(--island-gap);
+      flex-shrink: 0;
+      cursor: col-resize;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+
+    .gap-resizer::after {
+      content: "";
+      width: 3px;
+      height: 38px;
+      border-radius: 999px;
+      background: var(--accent);
+      opacity: 0;
+      transition: opacity 0.16s ease, height 0.16s ease;
+    }
+
+    .gap-resizer:hover::after,
+    .gap-resizer.dragging::after {
+      opacity: 0.65;
+      height: 64px;
+    }
+
+    .gap-resizer.hidden { display: none; }
+
+    /* 卡片通用头部 */
+    .card-header {
+      height: 38px;
+      padding: 0 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-alt);
+      flex-shrink: 0;
+      gap: 8px;
+    }
+
+    .card-title {
+      font-size: 12px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .card-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .mini-btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text-muted);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.14s ease;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .mini-btn:hover {
+      color: var(--text);
+      border-color: var(--border-strong);
+      background: var(--surface-hover);
+    }
+
+    .mini-btn.primary {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .mini-btn.primary:hover {
+      filter: brightness(1.08);
+      color: #fff;
+    }
+
+    .card-body {
+      flex: 1;
+      overflow: auto;
+      padding: 12px;
+    }
+
+    /* 侧栏文件树与任务列表 */
+    .sidebar-tabs {
+      display: flex;
+      gap: 4px;
+    }
+
+    .tree-search {
+      width: 100%;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text);
+      font-size: 12px;
+      margin-bottom: 10px;
+      outline: none;
+      font-family: inherit;
+    }
+
+    .tree-search:focus {
+      border-color: var(--accent);
+    }
+
+    .tree-group-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--text-soft);
+      margin: 10px 4px 4px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .tree-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 8px;
+      border-radius: 8px;
+      cursor: pointer;
+      color: var(--text-muted);
+      font-size: 12px;
+      gap: 6px;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+
+    .tree-item:hover {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .tree-item.active {
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .tree-item-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .tree-item-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .ext-badge {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      color: var(--text-soft);
+      flex-shrink: 0;
+    }
+
+    /* 主分屏工作区：包含两个互不相连的圆角子卡片 */
+    .main-stage {
+      flex: 1;
+      display: flex;
+      min-width: 0;
+      min-height: 0;
+      align-items: stretch;
+    }
+
+    .pane-card {
+      display: flex;
+      flex-direction: column;
+      min-width: 220px;
+    }
+
+    #pane-left { flex: 1 1 50%; }
+    #pane-right { flex: 1 1 50%; }
+
+    /* 右侧辅助面板 */
+    .right-sidebar {
+      width: 320px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* 底部状态栏 */
+    .statusbar {
+      height: 36px;
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 14px;
+      font-size: 12px;
+      color: var(--text-muted);
+      gap: 12px;
+    }
+
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    .status-badge.ahead { background: var(--green-soft); color: var(--green); }
+    .status-badge.normal { background: var(--accent-soft); color: var(--accent); }
+    .status-badge.behind { background: var(--amber-soft); color: var(--amber); }
+    .status-badge.danger { background: var(--red-soft); color: var(--red); }
+
+    .mini-progress {
+      width: 72px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .mini-progress-fill {
+      height: 100%;
+      background: var(--green);
+      border-radius: 999px;
+      transition: width 0.3s ease, background-color 0.3s ease;
+    }
+
+    /* PDF 模拟排版 */
+    .pdf-sheet {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 18px 20px;
+      margin-bottom: 12px;
+    }
+
+    .pdf-quote-box {
+      background: var(--amber-soft);
+      border-left: 3px solid var(--amber);
+      padding: 10px 12px;
+      border-radius: 0 8px 8px 0;
+      margin: 12px 0;
+    }
+
+    .formula-block {
+      font-family: var(--font-mono);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 14px;
+      text-align: center;
+      margin: 10px 0;
+      font-size: 13px;
+    }
+
+    /* Markdown / 笔记编辑器 */
+    .note-textarea {
+      width: 100%;
+      height: 100%;
+      min-height: 240px;
+      border: none;
+      outline: none;
+      resize: none;
+      background: transparent;
+      color: var(--text);
+      font-family: var(--font-mono);
+      font-size: 12.5px;
+      line-height: 1.7;
+    }
+
+    .md-preview h2 { font-size: 16px; margin: 0 0 10px; }
+    .md-preview h3 { font-size: 14px; margin: 14px 0 6px; color: var(--accent); }
+    .md-preview blockquote {
+      margin: 10px 0;
+      padding: 8px 12px;
+      border-left: 3px solid var(--accent);
+      background: var(--accent-soft);
+      border-radius: 0 8px 8px 0;
+      font-size: 12px;
+    }
+    .md-link-chip {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 11.5px;
+      font-weight: 500;
+    }
+
+    /* 项目规划任务卡片 */
+    .task-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      margin-bottom: 8px;
+      transition: border-color 0.15s ease;
+    }
+
+    .task-row:hover { border-color: var(--border-strong); }
+    .task-row.done { opacity: 0.72; }
+    .task-row.done .task-title { text-decoration: line-through; }
+
+    .task-check {
+      margin-top: 2px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .task-meta {
+      font-size: 11px;
+      color: var(--text-muted);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    /* 进度仪表盘 */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .stat-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+    }
+
+    .stat-val {
+      font-size: 18px;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .diag-box {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 10px;
+    }
+
+    /* 浏览器模拟 */
+    .browser-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 8px 10px;
+      border-bottom: 1px solid var(--border);
+      background: var(--surface-alt);
+    }
+
+    .url-input {
+      flex: 1;
+      padding: 5px 10px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+      font-family: var(--font-mono);
+    }
+
+    /* AI 助手样式 */
+    .context-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .ctx-pill {
+      font-size: 11px;
+      padding: 3px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface-alt);
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .ctx-pill.selected {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      font-weight: 600;
+    }
+
+    .chat-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .chat-msg {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .chat-msg.user {
+      background: var(--accent-soft);
+      align-self: flex-end;
+      max-width: 90%;
+    }
+
+    .chat-msg.ai {
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+    }
+
+    .reasoning-box {
+      background: var(--surface);
+      border: 1px dashed var(--border-strong);
+      border-radius: 8px;
+      padding: 7px 10px;
+      margin-bottom: 8px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .chat-input-wrap {
+      padding: 10px 12px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      gap: 6px;
+      background: var(--surface-alt);
+    }
+
+    .chat-input {
+      flex: 1;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      outline: none;
+      font-family: inherit;
+    }
+
+    .chat-input:focus { border-color: var(--accent); }
+
+    /* 命令面板与提示 Toast */
+    .modal-mask {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.35);
+      backdrop-filter: blur(4px);
+      display: none;
+      align-items: flex-start;
+      justify-content: center;
+      padding-top: 12vh;
+      z-index: 100;
+    }
+
+    .modal-mask.open { display: flex; }
+
+    .cmd-palette {
+      width: min(540px, 92vw);
+      padding: 12px;
+    }
+
+    .cmd-item {
+      display: flex;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 12.5px;
+    }
+
+    .cmd-item:hover { background: var(--surface-hover); color: var(--accent); }
+
+    .toast {
+      position: fixed;
+      bottom: 54px;
+      left: 50%;
+      transform: translateX(-50%) translateY(12px);
+      background: var(--text);
+      color: var(--surface);
+      padding: 7px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 500;
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 200;
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2);
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* 专注模式 */
+    body.zen-mode .left-sidebar,
+    body.zen-mode .right-sidebar,
+    body.zen-mode .activity-bar,
+    body.zen-mode .gap-resizer[data-zone="side"] {
+      display: none !important;
+    }
+  </style>
+</head>
+<body data-density="comfortable">
+  <div class="app-shell">
+    <!-- 1. 顶部独立圆角卡片 -->
+    <header class="island topbar">
+      <div class="brand">
+        <div class="brand-badge">L</div>
+        <span>learningAssist</span>
+        <span class="brand-tag">Windows 一期原型</span>
+      </div>
+
+      <div class="preset-group" title="切换工作台学习场景预设">
+        <button class="pill-btn active" data-preset="study">阅读+笔记</button>
+        <button class="pill-btn" data-preset="planner">规划与进度</button>
+        <button class="pill-btn" data-preset="browser">浏览器+剪藏</button>
+        <button class="pill-btn" data-preset="latex">LaTeX 科研</button>
+      </div>
+
+      <div class="topbar-right">
+        <div class="preset-group" title="调节模块间留白密度">
+          <button class="pill-btn" data-density-btn="compact">紧凑</button>
+          <button class="pill-btn active" data-density-btn="comfortable">舒适</button>
+          <button class="pill-btn" data-density-btn="spacious">宽松</button>
+        </div>
+
+        <div class="theme-bar" title="切换底层画布与浮岛配色">
+          <span class="theme-label">背景</span>
+          <button class="swatch active" data-theme="sky" style="background:#eaf0f7" title="晴空微蓝"></button>
+          <button class="swatch" data-theme="paper" style="background:#f3ecdc" title="羊皮纸护眼"></button>
+          <button class="swatch" data-theme="sage" style="background:#dce9df" title="豆沙护眼绿"></button>
+          <button class="swatch" data-theme="obsidian" style="background:#0f141c" title="深空曜石"></button>
+          <button class="swatch" data-theme="forest" style="background:#101c17" title="森林深苔"></button>
+          <button class="swatch" data-theme="indigo" style="background:#131629" title="暮光靛蓝"></button>
+          <label class="color-picker-wrap" title="自定义底层画布颜色">
+            <span>自选</span>
+            <input type="color" id="custom-canvas-color" value="#eaf0f7" />
+          </label>
+        </div>
+
+        <button class="icon-btn" id="cmd-btn" title="全局命令面板 (Ctrl+K)">⌘ Ctrl+K</button>
+        <button class="icon-btn" id="zen-btn" title="切换专注模式">专注模式</button>
+      </div>
+    </header>
+
+    <!-- 2. 中间多模块浮岛区 -->
+    <div class="workspace-row">
+      <!-- 2.1 最左独立活动栏卡片 -->
+      <aside class="island activity-bar">
+        <button class="act-btn active" id="act-files" title="文件资源树">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+        </button>
+        <button class="act-btn" id="act-plan" title="学习项目与任务">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="3"/><path d="M8 10h8M8 14h5"/></svg>
+        </button>
+        <button class="act-btn" id="act-browser" title="切换到内置浏览器场景">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
+        </button>
+        <button class="act-btn" id="act-search" title="全局搜索 (Ctrl+K)">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        </button>
+        <div class="act-spacer"></div>
+        <button class="act-btn active" id="act-toggle-right" title="显示/隐藏右侧 AI 与评估面板">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>
+        </button>
+      </aside>
+
+      <!-- 2.2 左侧独立圆角边栏卡片 -->
+      <aside class="island left-sidebar" id="left-sidebar">
+        <div class="card-header">
+          <div class="sidebar-tabs">
+            <button class="mini-btn primary" id="tab-tree-btn">资源树</button>
+            <button class="mini-btn" id="tab-proj-btn">项目任务</button>
+          </div>
+          <button class="mini-btn" id="collapse-left-btn" title="收起侧栏">收起</button>
+        </div>
+        <div class="card-body" id="left-sidebar-body"></div>
+      </aside>
+
+      <!-- 透明缝隙拖拽手柄（左） -->
+      <div class="gap-resizer" data-zone="side" data-resize="left" title="拖拽调整左侧栏宽度"></div>
+
+      <!-- 2.3 中间主工作区（两个互不相连的独立圆角子卡片 + 中央透明缝隙手柄） -->
+      <main class="main-stage" id="main-stage">
+        <section class="island pane-card active-card" id="pane-left" tabindex="0"></section>
+        <div class="gap-resizer" data-resize="split" title="拖拽调整分屏卡片比例"></div>
+        <section class="island pane-card" id="pane-right" tabindex="0"></section>
+      </main>
+
+      <!-- 透明缝隙拖拽手柄（右） -->
+      <div class="gap-resizer" data-zone="side" data-resize="right" title="拖拽调整右侧栏宽度"></div>
+
+      <!-- 2.4 右侧独立圆角辅助面板卡片 -->
+      <aside class="island right-sidebar" id="right-sidebar">
+        <div class="card-header">
+          <div class="sidebar-tabs">
+            <button class="mini-btn primary" data-rtab="ai">AI 助手</button>
+            <button class="mini-btn" data-rtab="progress">进度诊断</button>
+            <button class="mini-btn" data-rtab="outline">大纲双链</button>
+          </div>
+          <button class="mini-btn" id="collapse-right-btn" title="收起右侧栏">收起</button>
+        </div>
+        <div id="right-sidebar-content" style="display:flex;flex-direction:column;flex:1;min-height:0;"></div>
+      </aside>
+    </div>
+
+    <!-- 3. 底部独立圆角状态栏卡片 -->
+    <footer class="island statusbar">
+      <div class="status-group">
+        <span><strong>当前项目:</strong> 线性代数强化</span>
+        <div class="mini-progress" title="实际进度">
+          <div class="mini-progress-fill" id="status-prog-bar" style="width: 68%;"></div>
+        </div>
+        <span id="status-prog-text">68%</span>
+        <span class="status-badge ahead" id="status-delta-badge" title="点击查看进度评估仪表盘">超前 +1.5 天</span>
+      </div>
+
+      <div class="status-group">
+        <span id="status-focus-card">焦点: PDF 课件预览</span>
+        <button class="mini-btn" id="vim-mode-pill" title="点击切换内置 Vim 键位模式">VIM: NORMAL</button>
+        <button class="mini-btn" id="ai-provider-pill" title="点击切换 DeepSeek / Magpie 通道">AI: DeepSeek Reasoner</button>
+        <button class="mini-btn" id="pomo-btn" title="点击开始/暂停专注番茄钟">⏱ 25:00</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- 全局命令面板 (Ctrl+K) -->
+  <div class="modal-mask" id="cmd-modal">
+    <div class="island cmd-palette">
+      <input type="text" class="tree-search" id="cmd-input" placeholder="输入命令或切换场景 / 主题..." style="margin-bottom:8px;" />
+      <div id="cmd-list">
+        <div class="cmd-item" data-cmd="preset:study"><span>切换工作台：阅读 + Markdown/Vim 笔记</span><span class="ext-badge">Preset</span></div>
+        <div class="cmd-item" data-cmd="preset:planner"><span>切换工作台：学习项目规划与进度评估</span><span class="ext-badge">Preset</span></div>
+        <div class="cmd-item" data-cmd="preset:browser"><span>切换工作台：内置浏览器 + 网页剪藏</span><span class="ext-badge">Preset</span></div>
+        <div class="cmd-item" data-cmd="preset:latex"><span>切换工作台：LaTeX 科研写作与预览</span><span class="ext-badge">Preset</span></div>
+        <div class="cmd-item" data-cmd="toggle:ai"><span>切换 AI 通道 (DeepSeek &lt;-&gt; Magpie 3425)</span><span class="ext-badge">AI</span></div>
+        <div class="cmd-item" data-cmd="toggle:zen"><span>进入 / 退出 专注模式 (Zen Focus)</span><span class="ext-badge">View</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    // ====== 主题配置 ======
+    const THEMES = {
+      sky: {
+        canvas: '#eaf0f7', surface: '#ffffff', surfaceAlt: '#f5f8fc', surfaceHover: '#edf2fa',
+        text: '#182230', textMuted: '#5a6a80', textSoft: '#8594a8',
+        border: 'rgba(24,34,48,0.09)', borderStrong: 'rgba(24,34,48,0.16)',
+        accent: '#2563eb', accentSoft: 'rgba(37,99,235,0.12)', accentGlow: 'rgba(37,99,235,0.32)',
+        shadow: '0 4px 16px rgba(15,23,42,0.05), 0 1px 3px rgba(15,23,42,0.04)'
+      },
+      paper: {
+        canvas: '#f3ecdc', surface: '#fcf9f2', surfaceAlt: '#f6f0e3', surfaceHover: '#efe6d4',
+        text: '#2c251c', textMuted: '#6a5d4d', textSoft: '#978977',
+        border: 'rgba(65,50,30,0.11)', borderStrong: 'rgba(65,50,30,0.2)',
+        accent: '#b45309', accentSoft: 'rgba(180,83,9,0.12)', accentGlow: 'rgba(180,83,9,0.28)',
+        shadow: '0 4px 16px rgba(65,50,30,0.06), 0 1px 3px rgba(65,50,30,0.04)'
+      },
+      sage: {
+        canvas: '#dce9df', surface: '#f7fbf8', surfaceAlt: '#edf5ef', surfaceHover: '#e2efe5',
+        text: '#17291f', textMuted: '#4c6757', textSoft: '#7a9485',
+        border: 'rgba(23,41,31,0.10)', borderStrong: 'rgba(23,41,31,0.18)',
+        accent: '#0f766e', accentSoft: 'rgba(15,118,110,0.12)', accentGlow: 'rgba(15,118,110,0.28)',
+        shadow: '0 4px 16px rgba(23,41,31,0.05), 0 1px 3px rgba(23,41,31,0.04)'
+      },
+      obsidian: {
+        canvas: '#0f141c', surface: '#171e29', surfaceAlt: '#1e2736', surfaceHover: '#263144',
+        text: '#e6edf6', textMuted: '#9aa9be', textSoft: '#6d7c92',
+        border: 'rgba(255,255,255,0.08)', borderStrong: 'rgba(255,255,255,0.15)',
+        accent: '#60a5fa', accentSoft: 'rgba(96,165,250,0.16)', accentGlow: 'rgba(96,165,250,0.34)',
+        shadow: '0 8px 24px rgba(0,0,0,0.35)'
+      },
+      forest: {
+        canvas: '#101c17', surface: '#172620', surfaceAlt: '#1e3028', surfaceHover: '#263c32',
+        text: '#e4f0ea', textMuted: '#98b4a6', textSoft: '#6c877a',
+        border: 'rgba(200,240,220,0.09)', borderStrong: 'rgba(200,240,220,0.16)',
+        accent: '#34d399', accentSoft: 'rgba(52,211,153,0.16)', accentGlow: 'rgba(52,211,153,0.3)',
+        shadow: '0 8px 24px rgba(0,0,0,0.35)'
+      },
+      indigo: {
+        canvas: '#131629', surface: '#1b1f38', surfaceAlt: '#232846', surfaceHover: '#2c3257',
+        text: '#eceeff', textMuted: '#a4abcf', textSoft: '#757da3',
+        border: 'rgba(220,225,255,0.09)', borderStrong: 'rgba(220,225,255,0.17)',
+        accent: '#a78bfa', accentSoft: 'rgba(167,139,250,0.18)', accentGlow: 'rgba(167,139,250,0.35)',
+        shadow: '0 8px 24px rgba(0,0,0,0.38)'
+      }
+    };
+
+    // ====== 全局应用状态 ======
+    const state = {
+      preset: 'study',
+      leftTab: 'files',
+      rightTab: 'ai',
+      noteMode: 'edit', // edit | preview
+      vimMode: 'NORMAL',
+      aiProvider: 'deepseek', // deepseek | magpie
+      browserTab: 0,
+      activePane: 'pane-left',
+      pomoRunning: false,
+      pomoSec: 25 * 60,
+      pomoTimer: null,
+      noteContent: `# 第3章 特征值与特征向量\n\n## 1. 核心定义\n设 $A$ 为 $n$ 阶方阵，若存在数 $\\lambda$ 与非零向量 $x$，使得：\n\n$$Ax = \\lambda x$$\n\n则称 $\\lambda$ 为 $A$ 的特征值，$x$ 为对应的特征向量。\n\n## 2. 双向链接与资料索引\n- 关联讲义：[[线性代数第3章.pdf#page=12]]\n- 关联证明：[[实对称矩阵正交对角化.tex]]\n`,
+      files: [
+        { group: '01_线性代数强化', items: [
+          { name: '线性代数第3章.pdf', ext: 'PDF', preset: 'study' },
+          { name: '特征值笔记.md', ext: 'MD', preset: 'study' },
+          { name: '矩阵复习讲义.pptx', ext: 'PPTX', preset: 'study' },
+          { name: '正交对角化证明.tex', ext: 'TEX', preset: 'latex' }
+        ]},
+        { group: '02_clips_网页剪藏', items: [
+          { name: 'MIT18.06_特征值几何直观.md', ext: 'CLIP', preset: 'browser' }
+        ]}
+      ],
+      tasks: [
+        { id: 1, title: '第1章 行列式与矩阵运算', hours: 4, done: true, link: '线性代数第1章.pdf#page=1-28' },
+        { id: 2, title: '第2章 向量组线性相关性', hours: 5, done: true, link: '线性代数第2章.pdf#page=29-54' },
+        { id: 3, title: '第3章 特征值与相似矩阵', hours: 6, done: true, link: '线性代数第3章.pdf#page=12' },
+        { id: 4, title: '第4章 二次型与正定矩阵', hours: 5, done: false, link: '线性代数第4章.pdf#page=78-96' },
+        { id: 5, title: '真题综合冲刺与错题复盘', hours: 4, done: false, link: '错题集.md' }
+      ],
+      plannedRate: 0.55, // 截至今天计划应完成 55%
+      chats: [
+        {
+          role: 'user',
+          text: '结合第12页课件，帮我用几何直观解释一下为什么实对称矩阵的不同特征值对应的特征向量一定正交？'
+        },
+        {
+          role: 'ai',
+          reasoning: '已读取上下文 [线性代数第3章.pdf P.12] 与 [特征值笔记.md]。利用对称矩阵满足 A^T = A 的性质，构造 x1^T A x2 的两种展开形式即可消去中间项...',
+          text: '可以把实对称矩阵 $A$ 看作沿一组互相垂直的主轴做纯拉伸变换（没有旋转）。代数上只需两步：\n1. $x_1^T (A x_2) = \\lambda_2 x_1^T x_2$\n2. 同时 $x_1^T A x_2 = (A^T x_1)^T x_2 = (A x_1)^T x_2 = \\lambda_1 x_1^T x_2$\n因为 $\\lambda_1 \\ne \\lambda_2$，故必有 $x_1^T x_2 = 0$，即正交。'
+        }
+      ],
+      browserPages: [
+        {
+          tab: 'MIT 18.06 讲义',
+          url: 'https://ocw.mit.edu/courses/18-06-linear-algebra/',
+          title: 'MIT 18.06 — Eigenvalues and Eigenvectors',
+          body: '特征向量在矩阵变换下保持方向不变，仅发生比例缩放。当矩阵存在 n 个线性无关的特征向量时，可将矩阵分解为 SΛS⁻¹，使高次幂运算 A^k 退化为对角阵幂次。'
+        },
+        {
+          tab: 'DeepSeek API 文档',
+          url: 'https://api-docs.deepseek.com/',
+          title: 'DeepSeek API 推理模型接入说明',
+          body: 'deepseek-reasoner 模型在返回最终答案前，会通过 reasoning_content 字段流式输出完整思维链，适用于数学推导与代码分析。'
+        }
+      ]
+    };
+
+    // ====== 工具函数 ======
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function applyTheme(name) {
+      const t = THEMES[name];
+      if (!t) return;
+      const r = document.documentElement.style;
+      r.setProperty('--canvas', t.canvas);
+      r.setProperty('--surface', t.surface);
+      r.setProperty('--surface-alt', t.surfaceAlt);
+      r.setProperty('--surface-hover', t.surfaceHover);
+      r.setProperty('--text', t.text);
+      r.setProperty('--text-muted', t.textMuted);
+      r.setProperty('--text-soft', t.textSoft);
+      r.setProperty('--border', t.border);
+      r.setProperty('--border-strong', t.borderStrong);
+      r.setProperty('--accent', t.accent);
+      r.setProperty('--accent-soft', t.accentSoft);
+      r.setProperty('--accent-glow', t.accentGlow);
+      r.setProperty('--shadow', t.shadow);
+      document.getElementById('custom-canvas-color').value = t.canvas;
+      document.querySelectorAll('.swatch').forEach(s => s.classList.toggle('active', s.dataset.theme === name));
+    }
+
+    function calcProgress() {
+      const total = state.tasks.reduce((s, t) => s + t.hours, 0);
+      const done = state.tasks.filter(t => t.done).reduce((s, t) => s + t.hours, 0);
+      const actual = total ? done / total : 0;
+      const plan = state.plannedRate;
+      const delta = actual - plan;
+      const days = (delta * 20).toFixed(1);
+      return { total, done, actualPct: Math.round(actual * 100), planPct: Math.round(plan * 100), deltaPct: Math.round(delta * 100), days };
+    }
+
+    function updateStatusProgress() {
+      const p = calcProgress();
+      document.getElementById('status-prog-bar').style.width = p.actualPct + '%';
+      document.getElementById('status-prog-text').textContent = p.actualPct + '%';
+      const badge = document.getElementById('status-delta-badge');
+      const bar = document.getElementById('status-prog-bar');
+      badge.className = 'status-badge';
+      if (p.deltaPct >= 5) {
+        badge.classList.add('ahead');
+        badge.textContent = `超前 +${Math.abs(p.days)} 天`;
+        bar.style.background = 'var(--green)';
+      } else if (p.deltaPct > -5) {
+        badge.classList.add('normal');
+        badge.textContent = `进度正常 (${p.deltaPct >= 0 ? '+' : ''}${p.deltaPct}%)`;
+        bar.style.background = 'var(--accent)';
+      } else if (p.deltaPct > -15) {
+        badge.classList.add('behind');
+        badge.textContent = `轻度落后 ${p.days} 天`;
+        bar.style.background = 'var(--amber)';
+      } else {
+        badge.classList.add('danger');
+        badge.textContent = `严重落后 ${p.days} 天`;
+        bar.style.background = 'var(--red)';
+      }
+    }
+
+    // ====== 渲染左侧栏 ======
+    function renderLeftSidebar() {
+      const body = document.getElementById('left-sidebar-body');
+      document.getElementById('tab-tree-btn').classList.toggle('primary', state.leftTab === 'files');
+      document.getElementById('tab-proj-btn').classList.toggle('primary', state.leftTab === 'tasks');
+
+      if (state.leftTab === 'files') {
+        let html = `<input class="tree-search" id="file-filter" placeholder="搜索文件名 / FTS5 全文..." />`;
+        state.files.forEach(grp => {
+          html += `<div class="tree-group-label"><span>📁 ${grp.group}</span><span>${grp.items.length}</span></div>`;
+          grp.items.forEach((f, idx) => {
+            html += `
+              <div class="tree-item ${idx === 0 && grp.group.startsWith('01') ? 'active' : ''}" data-open-preset="${f.preset}" data-fname="${f.name}">
+                <div class="tree-item-left"><span class="tree-item-name">${f.name}</span></div>
+                <span class="ext-badge">${f.ext}</span>
+              </div>`;
+          });
+        });
+        body.innerHTML = html;
+        body.querySelectorAll('.tree-item').forEach(el => {
+          el.addEventListener('click', () => {
+            switchPreset(el.dataset.openPreset);
+            showToast(`已打开 ${el.dataset.fname}`);
+          });
+        });
+      } else {
+        const p = calcProgress();
+        let html = `<div style="font-size:11.5px;color:var(--text-muted);margin-bottom:10px;">项目进度：<strong>${p.actualPct}%</strong>（计划 ${p.planPct}%）</div>`;
+        state.tasks.forEach(t => {
+          html += `
+            <div class="tree-item" data-jump-planner="1">
+              <div class="tree-item-left">
+                <span>${t.done ? '✅' : '⏳'}</span>
+                <span class="tree-item-name">${t.title}</span>
+              </div>
+              <span class="ext-badge">${t.hours}h</span>
+            </div>`;
+        });
+        body.innerHTML = html;
+        body.querySelectorAll('[data-jump-planner]').forEach(el => {
+          el.addEventListener('click', () => switchPreset('planner'));
+        });
+      }
+    }
+
+    // ====== 渲染主工作区两个浮岛卡片 ======
+    function renderMainPanes() {
+      const left = document.getElementById('pane-left');
+      const right = document.getElementById('pane-right');
+
+      if (state.preset === 'study') {
+        left.innerHTML = `
+          <div class="card-header">
+            <div class="card-title">📄 线性代数第3章.pdf <span class="ext-badge">第 12 / 48 页</span></div>
+            <div class="card-actions">
+              <button class="mini-btn" id="pdf-quote-btn">＋ 摘录引用到笔记</button>
+              <button class="mini-btn" onclick="showToast('已添加黄色高亮批注（存入侧车 JSON）')">高亮</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div class="pdf-sheet">
+              <div style="font-size:11px;color:var(--text-soft);margin-bottom:6px;">§3.2 实对称矩阵的对角化 · Page 12</div>
+              <h3 style="margin:0 0 8px;">定理 3.4（特征向量正交性）</h3>
+              <p style="margin:0 0 10px;color:var(--text-muted);">设 $A$ 为 $n$ 阶实对称矩阵，$\\lambda_1, \\lambda_2$ 为 $A$ 的两个不同特征值，$p_1, p_2$ 分别是对应的特征向量，则 $p_1$ 与 $p_2$ 必正交。</p>
+              <div class="pdf-quote-box">
+                <div style="font-size:11px;font-weight:600;color:var(--amber);margin-bottom:4px;">已选中划词片段</div>
+                <div>特征方程 $|A - \\lambda I| = 0$ 的重根重数等于其几何重数，故实对称矩阵必可通过正交矩阵 $Q$ 对角化：$Q^T A Q = \\Lambda$。</div>
+              </div>
+              <div class="formula-block">|A - λI| = 0   ⇒   Qᵀ A Q = diag(λ₁, λ₂, …, λₙ)</div>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-soft);">提示：点击右上角「摘录引用到笔记」可将带页码锚点的引用直接写入右侧卡片。</div>
+          </div>`;
+        renderNoteCard(right);
+        document.getElementById('pdf-quote-btn').addEventListener('click', () => {
+          const quote = `\n> 摘自 [线性代数第3章.pdf#page=12](线性代数第3章.pdf#page=12)：实对称矩阵必可通过正交矩阵 $Q$ 对角化。\n`;
+          state.noteContent += quote;
+          renderNoteCard(right);
+          showToast('已将第 12 页划词引用插入右侧笔记！');
+        });
+      } else if (state.preset === 'planner') {
+        const p = calcProgress();
+        left.innerHTML = `
+          <div class="card-header">
+            <div class="card-title">📋 学习项目任务看板 · 线性代数强化</div>
+            <div class="card-actions">
+              <button class="mini-btn primary" onclick="showToast('已将逾期风险任务顺延重排至本周日')">一键顺延重排</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">勾选下方任务可实时重算右侧燃尽图与底部状态栏的超前/落后状态：</div>
+            ${state.tasks.map(t => `
+              <div class="task-row ${t.done ? 'done' : ''}">
+                <input type="checkbox" class="task-check" data-task-id="${t.id}" ${t.done ? 'checked' : ''} />
+                <div style="flex:1;min-width:0;">
+                  <div class="task-title" style="font-weight:600;">${t.title}</div>
+                  <div class="task-meta">
+                    <span>预估 ${t.hours} 学时</span>
+                    <span class="md-link-chip">🔗 ${t.link}</span>
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>`;
+
+        const diagText = p.deltaPct >= 5
+          ? '规划偏保守 / 仍有余量：当前实际进度显著领先基准线，可适当提前第4章里程碑或插入真题拓展。'
+          : (p.deltaPct > -5 ? '规划合理：实际推进速率与预估学时高度吻合，保持当前每日学习节奏即可按期完成。'
+          : '规划预警：当前进度落后计划线，建议拆细第4章任务或使用「一键顺延重排」重新校准截止日期。');
+
+        right.innerHTML = `
+          <div class="card-header">
+            <div class="card-title">📊 进度偏差与规划合理性仪表盘</div>
+            <div class="card-actions"><span class="ext-badge">权重口径: 预估学时</span></div>
+          </div>
+          <div class="card-body">
+            <div class="stat-grid">
+              <div class="stat-box">
+                <div style="font-size:11px;color:var(--text-muted);">计划进度 P_plan</div>
+                <div class="stat-val">${p.planPct}%</div>
+              </div>
+              <div class="stat-box">
+                <div style="font-size:11px;color:var(--text-muted);">实际进度 P_actual</div>
+                <div class="stat-val" style="color:var(--accent);">${p.actualPct}%</div>
+              </div>
+              <div class="stat-box">
+                <div style="font-size:11px;color:var(--text-muted);">偏差 ΔP</div>
+                <div class="stat-val" style="color:${p.deltaPct >= 0 ? 'var(--green)' : 'var(--amber)'};">${p.deltaPct >= 0 ? '+' : ''}${p.deltaPct}%</div>
+              </div>
+            </div>
+
+            <div class="pdf-sheet" style="padding:12px;">
+              <div style="font-size:12px;font-weight:600;margin-bottom:8px;">燃起曲线对比（理想计划基准 vs 实际完成）</div>
+              <svg viewBox="0 0 360 130" style="width:100%;height:125px;display:block;">
+                <line x1="25" y1="110" x2="345" y2="110" stroke="var(--border-strong)" stroke-width="1"/>
+                <line x1="25" y1="12" x2="25" y2="110" stroke="var(--border-strong)" stroke-width="1"/>
+                <polyline fill="none" stroke="var(--text-soft)" stroke-width="2" stroke-dasharray="5,4" points="25,110 105,86 185,62 265,38 345,14"/>
+                <polyline fill="none" stroke="var(--accent)" stroke-width="2.5" points="25,110 105,80 185,${110 - p.actualPct * 0.94}"/>
+                <circle cx="185" cy="${110 - p.actualPct * 0.94}" r="4.5" fill="var(--accent)"/>
+                <text x="192" y="24" fill="var(--text-muted)" font-size="10">虚线: 计划基准 | 实线: 实际进度 (${p.actualPct}%)</text>
+              </svg>
+            </div>
+
+            <div class="diag-box">
+              <div style="font-weight:600;font-size:12px;margin-bottom:4px;">合理性诊断结论</div>
+              <div style="font-size:12px;color:var(--text-muted);">${diagText}</div>
+            </div>
+          </div>`;
+
+        left.querySelectorAll('.task-check').forEach(chk => {
+          chk.addEventListener('change', e => {
+            const id = Number(e.target.dataset.taskId);
+            const task = state.tasks.find(x => x.id === id);
+            if (task) task.done = e.target.checked;
+            updateStatusProgress();
+            renderLeftSidebar();
+            renderMainPanes();
+            renderRightSidebar();
+          });
+        });
+      } else if (state.preset === 'browser') {
+        const page = state.browserPages[state.browserTab];
+        left.innerHTML = `
+          <div class="card-header">
+            <div class="card-title">🌐 内置学习浏览器 (WebContentsView)</div>
+            <div class="card-actions">
+              ${state.browserPages.map((bp, i) => `<button class="mini-btn ${i === state.browserTab ? 'primary' : ''}" data-btab="${i}">${bp.tab}</button>`).join('')}
+            </div>
+          </div>
+          <div class="browser-bar">
+            <button class="mini-btn">◀</button>
+            <input class="url-input" value="${page.url}" readonly />
+            <button class="mini-btn" id="dl-btn" title="下载文件直接保存到当前项目 resources/">⬇ 定向下载</button>
+            <button class="mini-btn primary" id="clip-btn" title="一键剪藏正文为 Markdown 笔记">✂ 一键剪藏</button>
+          </div>
+          <div class="card-body">
+            <div class="pdf-sheet">
+              <div style="font-size:11px;color:var(--accent);margin-bottom:4px;">已隔离独立会话 · 可安全登录课程平台</div>
+              <h2 style="margin:0 0 10px;font-size:16px;">${page.title}</h2>
+              <p style="color:var(--text-muted);margin:0 0 12px;">${page.body}</p>
+              <div class="diag-box">
+                <div style="font-size:11.5px;color:var(--text-muted);">选中网页文本后，支持右键「发送至 DeepSeek/Magpie 解释」或点击上方「✂ 一键剪藏」自动生成 Markdown 到右侧笔记。</div>
+              </div>
+            </div>
+          </div>`;
+        renderNoteCard(right);
+
+        left.querySelectorAll('[data-btab]').forEach(b => {
+          b.addEventListener('click', () => { state.browserTab = Number(b.dataset.btab); renderMainPanes(); });
+        });
+        document.getElementById('dl-btn').addEventListener('click', () => {
+          state.files[0].items.push({ name: '18.06_Lec21_Slides.pdf', ext: 'PDF', preset: 'study' });
+          renderLeftSidebar();
+          showToast('已定向下载至 01_线性代数强化/resources/');
+        });
+        document.getElementById('clip-btn').addEventListener('click', () => {
+          state.noteContent += `\n## 网页剪藏：${page.title}\n- 来源：${page.url}\n> ${page.body}\n`;
+          renderNoteCard(right);
+          showToast('已通过 Web Clipper 剪藏并追加到右侧笔记！');
+        });
+      } else if (state.preset === 'latex') {
+        left.innerHTML = `
+          <div class="card-header">
+            <div class="card-title">📐 正交对角化证明.tex <span class="ext-badge">LaTeX</span></div>
+            <div class="card-actions">
+              <button class="mini-btn primary" id="compile-tex-btn">▶ 编译 PDF (XeLaTeX)</button>
+            </div>
+          </div>
+          <div class="card-body">
+            <pre style="margin:0;font-family:var(--font-mono);font-size:12px;line-height:1.7;white-space:pre-wrap;color:var(--text);">\\documentclass[12pt]{ctexart}
+\\usepackage{amsmath, amsthm}
+\\newtheorem{theorem}{定理}
+
+\\begin{document}
+\\section{实对称矩阵谱定理}
+\\begin{theorem}
+任意 $n$ 阶实对称矩阵 $A$ 均存在正交矩阵 $Q$，使得
+\\begin{equation}
+  Q^T A Q = \\Lambda = \\operatorname{diag}(\\lambda_1, \\dots, \\lambda_n)
+\\end{equation}
+\\end{theorem}
+\\end{document}</pre>
+          </div>`;
+        right.innerHTML = `
+          <div class="card-header">
+            <div class="card-title">📑 编译输出预览 · 正交对角化证明.pdf</div>
+            <div class="card-actions"><span class="ext-badge">SyncTeX 就绪</span></div>
+          </div>
+          <div class="card-body">
+            <div class="pdf-sheet" style="font-family:Georgia, serif;">
+              <h3 style="margin:0 0 10px;">1 实对称矩阵谱定理</h3>
+              <p style="margin:0 0 10px;"><strong>定理 1.</strong> 任意 <em>n</em> 阶实对称矩阵 <em>A</em> 均存在正交矩阵 <em>Q</em>，使得</p>
+              <div class="formula-block">Qᵀ A Q = Λ = diag(λ₁, …, λₙ) &nbsp;&nbsp;&nbsp;&nbsp; (1)</div>
+              <p style="font-size:11.5px;color:var(--text-soft);margin-top:14px;">双击预览公式可反向定位至左侧 .tex 源码第 9 行（SyncTeX）。</p>
+            </div>
+          </div>`;
+        document.getElementById('compile-tex-btn').addEventListener('click', () => {
+          showToast('XeLaTeX 编译成功（耗时 0.8s），右侧预览已更新');
+        });
+      }
+    }
+
+    function renderNoteCard(container) {
+      container.innerHTML = `
+        <div class="card-header">
+          <div class="card-title">📝 特征值笔记.md <span class="ext-badge">VIM:${state.vimMode}</span></div>
+          <div class="card-actions">
+            <button class="mini-btn ${state.noteMode === 'edit' ? 'primary' : ''}" id="note-edit-btn">源码</button>
+            <button class="mini-btn ${state.noteMode === 'preview' ? 'primary' : ''}" id="note-prev-btn">渲染预览</button>
+          </div>
+        </div>
+        <div class="card-body">
+          ${state.noteMode === 'edit'
+            ? `<textarea class="note-textarea" id="note-editor">${state.noteContent}</textarea>`
+            : `<div class="md-preview">${simpleMdRender(state.noteContent)}</div>`
+          }
+        </div>`;
+
+      document.getElementById('note-edit-btn').addEventListener('click', () => { state.noteMode = 'edit'; renderNoteCard(container); });
+      document.getElementById('note-prev-btn').addEventListener('click', () => { state.noteMode = 'preview'; renderNoteCard(container); });
+      const ta = document.getElementById('note-editor');
+      if (ta) {
+        ta.addEventListener('input', e => { state.noteContent = e.target.value; });
+      }
+    }
+
+    function simpleMdRender(md) {
+      return md
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/^# (.*)$/gm, '<h2>$1</h2>')
+        .replace(/^## (.*)$/gm, '<h3>$1</h3>')
+        .replace(/^> (.*)$/gm, '<blockquote>$1</blockquote>')
+        .replace(/\[\[(.*?)\]\]/g, '<span class="md-link-chip">[[$1]]</span>')
+        .replace(/\$\$([\s\S]*?)\$\$/g, '<div class="formula-block">$1</div>')
+        .replace(/\n/g, '<br/>');
+    }
+
+    // ====== 渲染右侧辅助面板 ======
+    function renderRightSidebar() {
+      const box = document.getElementById('right-sidebar-content');
+      document.querySelectorAll('[data-rtab]').forEach(btn => {
+        btn.classList.toggle('primary', btn.dataset.rtab === state.rightTab);
+      });
+
+      if (state.rightTab === 'ai') {
+        const isDS = state.aiProvider === 'deepseek';
+        box.innerHTML = `
+          <div class="context-pills">
+            <span class="ctx-pill selected" onclick="this.classList.toggle('selected')">📄 线性代数.pdf (P.12)</span>
+            <span class="ctx-pill selected" onclick="this.classList.toggle('selected')">📝 特征值笔记.md</span>
+            <span class="ctx-pill" onclick="this.classList.toggle('selected')">📊 项目进度数据</span>
+          </div>
+          <div style="padding:8px 12px 0;display:flex;gap:6px;">
+            <button class="mini-btn ${isDS ? 'primary' : ''}" id="ai-ds-btn">DeepSeek API</button>
+            <button class="mini-btn ${!isDS ? 'primary' : ''}" id="ai-mp-btn">Magpie 网关 (:3425)</button>
+          </div>
+          <div class="card-body">
+            <div class="chat-list">
+              ${state.chats.map(c => c.role === 'user'
+                ? `<div class="chat-msg user">${c.text}</div>`
+                : `<div class="chat-msg ai">
+                    ${c.reasoning ? `<details open class="reasoning-box"><summary style="cursor:pointer;font-weight:600;">💭 思考过程 (reasoning_content)</summary><div style="margin-top:4px;">${c.reasoning}</div></details>` : ''}
+                    <div>${c.text.replace(/\n/g, '<br/>')}</div>
+                  </div>`
+              ).join('')}
+            </div>
+          </div>
+          <div class="chat-input-wrap">
+            <input class="chat-input" id="ai-input" placeholder="基于已勾选卡片提问..." />
+            <button class="mini-btn primary" id="ai-send-btn">发送</button>
+          </div>`;
+
+        document.getElementById('ai-ds-btn').addEventListener('click', () => switchAI('deepseek'));
+        document.getElementById('ai-mp-btn').addEventListener('click', () => switchAI('magpie'));
+        const send = () => {
+          const inp = document.getElementById('ai-input');
+          const val = inp.value.trim();
+          if (!val) return;
+          state.chats.push({ role: 'user', text: val });
+          state.chats.push({
+            role: 'ai',
+            reasoning: `通过 ${state.aiProvider === 'deepseek' ? 'DeepSeek Reasoner' : 'Magpie 本地路由 (127.0.0.1:3425)'} 检索已绑定笔记与 PDF 上下文...`,
+            text: `已结合您勾选的《线性代数第3章.pdf》与《特征值笔记.md》为您整理要点：\n• 核心结论已可直接一键插入右侧笔记。\n• 若需自测，我还可以为您生成 3 道相关选择题。`
+          });
+          renderRightSidebar();
+        };
+        document.getElementById('ai-send-btn').addEventListener('click', send);
+        document.getElementById('ai-input').addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+      } else if (state.rightTab === 'progress') {
+        const p = calcProgress();
+        box.innerHTML = `
+          <div class="card-body">
+            <div class="stat-box" style="margin-bottom:10px;">
+              <div style="font-size:11px;color:var(--text-muted);">当前总进度</div>
+              <div class="stat-val">${p.actualPct}% <span style="font-size:12px;font-weight:500;color:var(--text-muted);">/ 计划 ${p.planPct}%</span></div>
+            </div>
+            <div class="diag-box">
+              <div style="font-weight:600;margin-bottom:6px;">预计完工预测 (ETA)</div>
+              <div style="font-size:12px;color:var(--text-muted);">按近 7 日日均 2.1 学时推算，预计可提前 <strong>1.5 天</strong> 完成全部里程碑。</div>
+            </div>
+            <button class="mini-btn primary" style="margin-top:12px;width:100%;justify-content:center;" id="open-full-dash">在主工作区打开完整燃尽图</button>
+          </div>`;
+        document.getElementById('open-full-dash').addEventListener('click', () => switchPreset('planner'));
+      } else {
+        box.innerHTML = `
+          <div class="card-body">
+            <div class="tree-group-label"><span>📑 当前笔记大纲</span></div>
+            <div class="tree-item"><span># 第3章 特征值与特征向量</span></div>
+            <div class="tree-item"><span>## 1. 核心定义</span></div>
+            <div class="tree-item"><span>## 2. 双向链接与资料索引</span></div>
+            <div class="tree-group-label" style="margin-top:14px;"><span>🔗 双向链接与引用</span></div>
+            <div class="tree-item"><span>线性代数第3章.pdf#page=12</span><span class="ext-badge">PDF</span></div>
+            <div class="tree-item"><span>正交对角化证明.tex</span><span class="ext-badge">TEX</span></div>
+          </div>`;
+      }
+    }
+
+    function switchPreset(preset) {
+      state.preset = preset;
+      document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+      renderMainPanes();
+    }
+
+    function switchAI(provider) {
+      state.aiProvider = provider;
+      document.getElementById('ai-provider-pill').textContent = provider === 'deepseek' ? 'AI: DeepSeek Reasoner' : 'AI: Magpie (:3425)';
+      renderRightSidebar();
+      showToast(provider === 'deepseek' ? '已切换至 DeepSeek 官方 API 直连' : '已切换至 Magpie 本地网关 (127.0.0.1:3425)');
+    }
+
+    // ====== 透明缝隙拖拽调整宽度 ======
+    function setupResizers() {
+      document.querySelectorAll('.gap-resizer').forEach(handle => {
+        handle.addEventListener('mousedown', e => {
+          e.preventDefault();
+          const type = handle.dataset.resize;
+          handle.classList.add('dragging');
+          const startX = e.clientX;
+          const leftSide = document.getElementById('left-sidebar');
+          const rightSide = document.getElementById('right-sidebar');
+          const paneLeft = document.getElementById('pane-left');
+          const paneRight = document.getElementById('pane-right');
+          const startLW = leftSide.offsetWidth;
+          const startRW = rightSide.offsetWidth;
+          const startPL = paneLeft.offsetWidth;
+          const startPR = paneRight.offsetWidth;
+
+          const onMove = ev => {
+            const dx = ev.clientX - startX;
+            if (type === 'left') {
+              leftSide.style.width = Math.max(180, Math.min(400, startLW + dx)) + 'px';
+            } else if (type === 'right') {
+              rightSide.style.width = Math.max(240, Math.min(480, startRW - dx)) + 'px';
+            } else if (type === 'split') {
+              const total = startPL + startPR;
+              const nextL = Math.max(240, Math.min(total - 240, startPL + dx));
+              paneLeft.style.flex = `0 0 ${nextL}px`;
+              paneRight.style.flex = `1 1 0`;
+            }
+          };
+
+          const onUp = () => {
+            handle.classList.remove('dragging');
+            window.removeEventListener('mousemove', onMove);
+            window.removeEventListener('mouseup', onUp);
+          };
+
+          window.addEventListener('mousemove', onMove);
+          window.addEventListener('mouseup', onUp);
+        });
+      });
+    }
+
+    // ====== 事件绑定与初始化 ======
+    document.querySelectorAll('[data-preset]').forEach(btn => {
+      btn.addEventListener('click', () => switchPreset(btn.dataset.preset));
+    });
+
+    document.querySelectorAll('[data-density-btn]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.body.dataset.density = btn.dataset.densityBtn;
+        document.querySelectorAll('[data-density-btn]').forEach(b => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    document.querySelectorAll('.swatch').forEach(sw => {
+      sw.addEventListener('click', () => applyTheme(sw.dataset.theme));
+    });
+
+    document.getElementById('custom-canvas-color').addEventListener('input', e => {
+      document.documentElement.style.setProperty('--canvas', e.target.value);
+      document.querySelectorAll('.swatch').forEach(s => s.classList.remove('active'));
+    });
+
+    document.getElementById('tab-tree-btn').addEventListener('click', () => { state.leftTab = 'files'; renderLeftSidebar(); });
+    document.getElementById('tab-proj-btn').addEventListener('click', () => { state.leftTab = 'tasks'; renderLeftSidebar(); });
+    document.querySelectorAll('[data-rtab]').forEach(b => {
+      b.addEventListener('click', () => { state.rightTab = b.dataset.rtab; renderRightSidebar(); });
+    });
+
+    document.getElementById('collapse-left-btn').addEventListener('click', () => {
+      document.getElementById('left-sidebar').classList.add('collapsed');
+      document.querySelector('[data-resize="left"]').classList.add('hidden');
+    });
+    document.getElementById('collapse-right-btn').addEventListener('click', () => {
+      document.getElementById('right-sidebar').classList.add('collapsed');
+      document.querySelector('[data-resize="right"]').classList.add('hidden');
+    });
+
+    document.getElementById('act-files').addEventListener('click', () => {
+      document.getElementById('left-sidebar').classList.remove('collapsed');
+      document.querySelector('[data-resize="left"]').classList.remove('hidden');
+      state.leftTab = 'files'; renderLeftSidebar();
+    });
+    document.getElementById('act-plan').addEventListener('click', () => {
+      document.getElementById('left-sidebar').classList.remove('collapsed');
+      document.querySelector('[data-resize="left"]').classList.remove('hidden');
+      state.leftTab = 'tasks'; renderLeftSidebar();
+    });
+    document.getElementById('act-browser').addEventListener('click', () => switchPreset('browser'));
+    document.getElementById('act-toggle-right').addEventListener('click', () => {
+      const rs = document.getElementById('right-sidebar');
+      const res = document.querySelector('[data-resize="right"]');
+      const willHide = !rs.classList.contains('collapsed');
+      rs.classList.toggle('collapsed', willHide);
+      res.classList.toggle('hidden', willHide);
+    });
+
+    // 活跃卡片微光切换
+    ['pane-left', 'pane-right'].forEach(id => {
+      document.getElementById(id).addEventListener('mousedown', () => {
+        document.querySelectorAll('.pane-card').forEach(p => p.classList.remove('active-card'));
+        document.getElementById(id).classList.add('active-card');
+        const title = document.getElementById(id).querySelector('.card-title')?.textContent?.trim() || id;
+        document.getElementById('status-focus-card').textContent = '焦点: ' + title.split(' ')[0] + ' ' + (title.split(' ')[1] || '');
+      });
+    });
+
+    // 状态栏交互
+    document.getElementById('status-delta-badge').addEventListener('click', () => switchPreset('planner'));
+    document.getElementById('ai-provider-pill').addEventListener('click', () => switchAI(state.aiProvider === 'deepseek' ? 'magpie' : 'deepseek'));
+    document.getElementById('vim-mode-pill').addEventListener('click', () => {
+      const modes = ['NORMAL', 'INSERT', 'VISUAL'];
+      state.vimMode = modes[(modes.indexOf(state.vimMode) + 1) % modes.length];
+      document.getElementById('vim-mode-pill').textContent = 'VIM: ' + state.vimMode;
+      if (state.preset === 'study' || state.preset === 'browser') renderNoteCard(document.getElementById('pane-right'));
+    });
+
+    // 番茄钟
+    document.getElementById('pomo-btn').addEventListener('click', () => {
+      state.pomoRunning = !state.pomoRunning;
+      if (state.pomoRunning) {
+        showToast('专注计时已开启，结束将自动累计至当前项目实际学时');
+        state.pomoTimer = setInterval(() => {
+          if (state.pomoSec > 0) state.pomoSec--;
+          const m = String(Math.floor(state.pomoSec / 60)).padStart(2, '0');
+          const s = String(state.pomoSec % 60).padStart(2, '0');
+          document.getElementById('pomo-btn').textContent = `⏸ ${m}:${s}`;
+        }, 1000);
+      } else {
+        clearInterval(state.pomoTimer);
+        const m = String(Math.floor(state.pomoSec / 60)).padStart(2, '0');
+        const s = String(state.pomoSec % 60).padStart(2, '0');
+        document.getElementById('pomo-btn').textContent = `⏱ ${m}:${s}`;
+      }
+    });
+
+    // 专注模式 & 命令面板
+    const toggleZen = () => {
+      document.body.classList.toggle('zen-mode');
+      document.getElementById('zen-btn').classList.toggle('active', document.body.classList.contains('zen-mode'));
+    };
+    document.getElementById('zen-btn').addEventListener('click', toggleZen);
+
+    const openCmd = () => {
+      document.getElementById('cmd-modal').classList.add('open');
+      document.getElementById('cmd-input').focus();
+    };
+    document.getElementById('cmd-btn').addEventListener('click', openCmd);
+    document.getElementById('act-search').addEventListener('click', openCmd);
+    document.getElementById('cmd-modal').addEventListener('click', e => {
+      if (e.target.id === 'cmd-modal') e.target.classList.remove('open');
+    });
+    document.querySelectorAll('.cmd-item').forEach(item => {
+      item.addEventListener('click', () => {
+        const [k, v] = item.dataset.cmd.split(':');
+        if (k === 'preset') switchPreset(v);
+        if (k === 'toggle' && v === 'ai') switchAI(state.aiProvider === 'deepseek' ? 'magpie' : 'deepseek');
+        if (k === 'toggle' && v === 'zen') toggleZen();
+        document.getElementById('cmd-modal').classList.remove('open');
+      });
+    });
+
+    window.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        openCmd();
+      } else if (e.key === 'Escape') {
+        document.getElementById('cmd-modal').classList.remove('open');
+      }
+    });
+
+    // 初始化渲染
+    applyTheme('sky');
+    renderLeftSidebar();
+    renderMainPanes();
+    renderRightSidebar();
+    updateStatusProgress();
+    setupResizers();
+  </script>
+</body>
+</html>
