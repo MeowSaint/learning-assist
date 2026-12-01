@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import JSZip from 'jszip';
 
 function escapePdfText(text: string): string {
   return text.replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)');
@@ -129,6 +130,189 @@ const GUIDE_MD = `# learningAssist v0.1 快速入门指南
    - 参考关联笔记：[[特征值笔记]]
 `;
 
+const SAMPLE_TEX = `\\documentclass[11pt]{article}
+\\usepackage{amsmath, amssymb, amsthm}
+\\newtheorem{theorem}{Theorem}
+
+\\title{Spectral Theorem and Orthogonal Diagonalization}
+\\author{learningAssist Sample Note}
+
+\\begin{document}
+\\maketitle
+
+\\section{Real Symmetric Matrices}
+Let $A \\in \\mathbb{R}^{n \\times n}$ be a real symmetric matrix ($A^T = A$).
+
+\\begin{theorem}[Orthogonality of Eigenvectors]
+If $\\lambda_1 \\neq \\lambda_2$ are distinct eigenvalues of $A$ with corresponding eigenvectors $p_1$ and $p_2$, then $p_1^T p_2 = 0$.
+\\end{theorem}
+
+\\begin{proof}
+Observe that $\\lambda_1 (p_1^T p_2) = (A p_1)^T p_2 = p_1^T A^T p_2 = p_1^T (A p_2) = \\lambda_2 (p_1^T p_2)$.
+Since $\\lambda_1 \\neq \\lambda_2$, it follows immediately that $p_1^T p_2 = 0$.
+\\end{proof}
+
+\\section{Spectral Decomposition}
+There exists an orthogonal matrix $Q$ ($Q^T Q = I$) such that:
+\\begin{equation}
+  Q^T A Q = \\Lambda = \\operatorname{diag}(\\lambda_1, \\dots, \\lambda_n)
+\\end{equation}
+
+\\end{document}
+`;
+
+async function buildSamplePptxBuffer(): Promise<Buffer> {
+  const zip = new JSZip();
+
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/>
+  <Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+  <Override PartName="/ppt/slides/slide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/>
+  <Override PartName="/ppt/notesSlides/notesSlide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>
+  <Override PartName="/ppt/notesSlides/notesSlide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.notesSlide+xml"/>
+</Types>`
+  );
+
+  zip.file(
+    '_rels/.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="ppt/presentation.xml"/>
+</Relationships>`
+  );
+
+  zip.file(
+    'ppt/presentation.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:presentation xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:sldIdLst>
+    <p:sldId id="256" r:id="rId1"/>
+    <p:sldId id="257" r:id="rId2"/>
+  </p:sldIdLst>
+  <p:sldSz cx="9144000" cy="6858000"/>
+</p:presentation>`
+  );
+
+  zip.file(
+    'ppt/_rels/presentation.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide1.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slide" Target="slides/slide2.xml"/>
+</Relationships>`
+  );
+
+  const makeSlideXml = (title: string, bullets: string[]) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:sld xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld>
+    <p:spTree>
+      <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>
+      <p:grpSpPr/>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="609600" y="457200"/><a:ext cx="7924800" cy="1143000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr>
+        <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="3200" b="1"/><a:t>${title}</a:t></a:r></a:p></p:txBody>
+      </p:sp>
+      <p:sp>
+        <p:nvSpPr><p:cNvPr id="3" name="Body"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="609600" y="1800000"/><a:ext cx="7924800" cy="4200000"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr>
+        <p:txBody><a:bodyPr/><a:lstStyle/>
+          ${bullets.map((b) => `<a:p><a:r><a:rPr sz="2000"/><a:t>${b}</a:t></a:r></a:p>`).join('')}
+        </p:txBody>
+      </p:sp>
+    </p:spTree>
+  </p:cSld>
+</p:sld>`;
+
+  const makeNotesXml = (note: string) => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<p:notes xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main">
+  <p:cSld><p:spTree>
+    <p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>
+    <p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr/>
+      <p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>${note}</a:t></a:r></a:p></p:txBody>
+    </p:sp>
+  </p:spTree></p:cSld>
+</p:notes>`;
+
+  zip.file(
+    'ppt/slides/slide1.xml',
+    makeSlideXml('第3章 矩阵特征值与特征向量复习', [
+      '• 特征方程：det(A - λI) = 0，求解特征值 λ',
+      '• 相似矩阵 P^(-1)AP 与原矩阵具有完全相同的特征多项式',
+      '• 迹的性质：tr(A) = Σλᵢ；行列式：det(A) = Πλᵢ'
+    ])
+  );
+  zip.file(
+    'ppt/slides/slide2.xml',
+    makeSlideXml('实对称矩阵与正交对角化考点', [
+      '• 实对称矩阵的特征值全部为实数',
+      '• 不同特征值对应的特征向量必相互正交',
+      '• 正交矩阵 Q 满足 Q^T A Q = diag(λ₁, ..., λₙ)'
+    ])
+  );
+  zip.file('ppt/notesSlides/notesSlide1.xml', makeNotesXml('讲义提示：重点强调相似变换不改变矩阵的特征值与秩。'));
+  zip.file('ppt/notesSlides/notesSlide2.xml', makeNotesXml('考点提醒：求正交矩阵 Q 时，重根特征向量必须进行施密特正交化。'));
+
+  zip.file(
+    'ppt/slides/_rels/slide1.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide1.xml"/>
+</Relationships>`
+  );
+  zip.file(
+    'ppt/slides/_rels/slide2.xml.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/notesSlide" Target="../notesSlides/notesSlide2.xml"/>
+</Relationships>`
+  );
+
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+async function buildSampleDocxBuffer(): Promise<Buffer> {
+  const zip = new JSZip();
+
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`
+  );
+
+  zip.file(
+    '_rels/.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`
+  );
+
+  zip.file(
+    'word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t>线性代数第3章 习题精选题纲（DOCX 示例）</w:t></w:r></w:p>
+    <w:p><w:r><w:t>1. 判断矩阵 A 是否可对角化：检查每个特征值的代数重数是否等于几何重数 n - r(A - λI)。</w:t></w:r></w:p>
+    <w:p><w:r><w:t>2. 已知实对称矩阵 A 的不同特征向量，利用正交性快速补全未知特征向量分量。</w:t></w:r></w:p>
+    <w:p><w:r><w:t>3. 结合正交矩阵 Q 完成二次型标准化，并在学习工作台中对照 PDF 讲义复盘。</w:t></w:r></w:p>
+  </w:body>
+</w:document>`
+  );
+
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
 export async function createSampleWorkspace(targetRoot: string): Promise<void> {
   const notesDir = path.join(targetRoot, '01_线性代数强化', 'notes');
   const resDir = path.join(targetRoot, '01_线性代数强化', 'resources');
@@ -137,5 +321,8 @@ export async function createSampleWorkspace(targetRoot: string): Promise<void> {
 
   await fs.writeFile(path.join(notesDir, '特征值笔记.md'), SAMPLE_NOTE_MD, 'utf8');
   await fs.writeFile(path.join(notesDir, '快速入门指南.md'), GUIDE_MD, 'utf8');
+  await fs.writeFile(path.join(notesDir, '正交对角化证明.tex'), SAMPLE_TEX, 'utf8');
   await fs.writeFile(path.join(resDir, '线性代数第3章.pdf'), buildSamplePdfBuffer());
+  await fs.writeFile(path.join(resDir, '矩阵复习讲义.pptx'), await buildSamplePptxBuffer());
+  await fs.writeFile(path.join(resDir, '线性代数习题要点.docx'), await buildSampleDocxBuffer());
 }

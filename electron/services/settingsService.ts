@@ -6,6 +6,8 @@ import type {
   DensityMode,
   EditorViewMode,
   HighlightColor,
+  OfficeViewPreference,
+  TexCompilerPreference,
   ThemeId
 } from '../../src/types/ipc.js';
 
@@ -13,6 +15,14 @@ const VALID_THEMES = new Set<ThemeId>(['sky', 'paper', 'sage', 'obsidian', 'fore
 const VALID_DENSITIES = new Set<DensityMode>(['compact', 'comfortable', 'spacious']);
 const VALID_VIEW_MODES = new Set<EditorViewMode>(['source', 'split', 'preview']);
 const VALID_HIGHLIGHTS = new Set<HighlightColor>(['yellow', 'green', 'blue', 'pink']);
+const VALID_TEX_COMPILERS = new Set<TexCompilerPreference>([
+  'auto',
+  'latexmk',
+  'xelatex',
+  'tectonic',
+  'pdflatex'
+]);
+const VALID_OFFICE_VIEWS = new Set<OfficeViewPreference>(['auto', 'fast', 'pdf']);
 
 export const THEME_CANVAS_COLORS: Record<ThemeId, string> = {
   sky: '#eaf0f7',
@@ -47,6 +57,12 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   general: {
     restoreLastWorkspace: true,
     confirmBeforeDelete: false
+  },
+  toolchain: {
+    texCompiler: 'auto',
+    customTexBinDir: '',
+    customSofficePath: '',
+    officeDefaultView: 'auto'
   }
 };
 
@@ -72,6 +88,7 @@ export function mergeAppSettings(base: AppSettings, patch?: AppSettingsPatch | n
   const edPatch = patch?.editor ?? {};
   const rdPatch = patch?.reader ?? {};
   const genPatch = patch?.general ?? {};
+  const tcPatch = patch?.toolchain ?? {};
 
   const themeId =
     appPatch.themeId && VALID_THEMES.has(appPatch.themeId)
@@ -144,6 +161,24 @@ export function mergeAppSettings(base: AppSettings, patch?: AppSettingsPatch | n
         typeof genPatch.confirmBeforeDelete === 'boolean'
           ? genPatch.confirmBeforeDelete
           : base.general.confirmBeforeDelete
+    },
+    toolchain: {
+      texCompiler:
+        tcPatch.texCompiler && VALID_TEX_COMPILERS.has(tcPatch.texCompiler)
+          ? tcPatch.texCompiler
+          : base.toolchain.texCompiler,
+      customTexBinDir:
+        typeof tcPatch.customTexBinDir === 'string'
+          ? tcPatch.customTexBinDir.trim()
+          : base.toolchain.customTexBinDir,
+      customSofficePath:
+        typeof tcPatch.customSofficePath === 'string'
+          ? tcPatch.customSofficePath.trim()
+          : base.toolchain.customSofficePath,
+      officeDefaultView:
+        tcPatch.officeDefaultView && VALID_OFFICE_VIEWS.has(tcPatch.officeDefaultView)
+          ? tcPatch.officeDefaultView
+          : base.toolchain.officeDefaultView
     }
   };
 }

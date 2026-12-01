@@ -1,7 +1,9 @@
 import React, { useRef } from 'react';
 import { FileText, Plus, X } from 'lucide-react';
 import { useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
+import { LatexEditorPane } from '../editor/LatexEditorPane';
 import { MarkdownEditorPane } from '../editor/MarkdownEditorPane';
+import { OfficeViewerPane } from '../viewer/OfficeViewerPane';
 import { PdfViewerPane } from '../viewer/PdfViewerPane';
 import { GapResizer } from './GapResizer';
 
@@ -116,11 +118,15 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
       {!activeTab ? (
         <div className="flex-1 flex flex-col items-center justify-center gap-2 p-6 text-center">
           <p className="m-0 text-[13px]" style={{ color: 'var(--text-muted)' }}>
-            从左侧文件树点击任意 `.md` / `.pdf` 打开，或点击右上角 `+` 新建笔记
+            从左侧文件树点击任意 `.md` / `.tex` / `.pdf` / `.docx` / `.pptx` 打开，或点击右上角 `+` 新建笔记
           </p>
         </div>
       ) : activeTab.toLowerCase().endsWith('.pdf') ? (
         <PdfViewerPane paneId={paneId} relPath={activeTab} />
+      ) : activeTab.toLowerCase().endsWith('.tex') ? (
+        <LatexEditorPane paneId={paneId} relPath={activeTab} />
+      ) : /\.(docx|pptx|ppt)$/i.test(activeTab) ? (
+        <OfficeViewerPane paneId={paneId} relPath={activeTab} />
       ) : (
         <MarkdownEditorPane paneId={paneId} relPath={activeTab} />
       )}

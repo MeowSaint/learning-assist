@@ -179,10 +179,14 @@ export const LeftSidebar: React.FC = () => {
     setRenamingPath(null);
     if (!nextName) return;
     try {
-      const newRel = await window.learningAssist.fs.renameEntry(oldRel, nextName);
-      renameOpenPaths(oldRel, newRel);
+      const res = await window.learningAssist.fs.renameEntry(oldRel, nextName);
+      renameOpenPaths(oldRel, res.newRelPath);
       await refreshTree();
-      showToast(`已重命名为 ${nextName}`);
+      showToast(
+        res.repairedCount > 0
+          ? `已重命名为 ${nextName}，并自动修复 ${res.repairedCount} 处双向链接`
+          : `已重命名为 ${nextName}`
+      );
     } catch (err) {
       showToast(`重命名失败: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -211,10 +215,14 @@ export const LeftSidebar: React.FC = () => {
     setDragOverDir(null);
     if (!dragSrcPath || dragSrcPath === destFolderRel) return;
     try {
-      const newRel = await window.learningAssist.fs.moveEntry(dragSrcPath, destFolderRel);
-      renameOpenPaths(dragSrcPath, newRel);
+      const res = await window.learningAssist.fs.moveEntry(dragSrcPath, destFolderRel);
+      renameOpenPaths(dragSrcPath, res.newRelPath);
       await refreshTree();
-      showToast(`已移动至 ${destFolderRel || '根目录'}`);
+      showToast(
+        res.repairedCount > 0
+          ? `已移动至 ${destFolderRel || '根目录'}，并自动修复 ${res.repairedCount} 处双向链接`
+          : `已移动至 ${destFolderRel || '根目录'}`
+      );
     } catch (err) {
       showToast(`移动失败: ${err instanceof Error ? err.message : String(err)}`);
     } finally {

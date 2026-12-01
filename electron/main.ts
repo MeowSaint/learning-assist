@@ -17,6 +17,16 @@ import {
   resetAppSettings,
   updateAppSettings
 } from './services/settingsService.js';
+import { repairMarkdownLinksOnMove } from './services/linkService.js';
+import {
+  compileLatex,
+  convertOfficeToPdf,
+  detectToolchains,
+  parseOfficeDocument,
+  readCacheBinary as readToolchainCacheBinary,
+  synctexForward,
+  synctexInverse
+} from './services/toolchainService.js';
 import {
   buildFileTree,
   createFileEntry,
@@ -256,7 +266,10 @@ function registerIpcHandlers(): void {
     const result = await openWorkspaceInternal(dir);
     // Attach helpful initial tags for sample files
     dbService.setFileTags('01_线性代数强化/notes/特征值笔记.md', ['线性代数', '高频考点']);
+    dbService.setFileTags('01_线性代数强化/notes/正交对角化证明.tex', ['LaTeX', '线性代数']);
     dbService.setFileTags('01_线性代数强化/resources/线性代数第3章.pdf', ['教材', '线性代数']);
+    dbService.setFileTags('01_线性代数强化/resources/矩阵复习讲义.pptx', ['讲义', 'PPT']);
+    dbService.setFileTags('01_线性代数强化/resources/线性代数习题要点.docx', ['习题']);
     dbService.setFileTags('01_线性代数强化/notes/快速入门指南.md', ['指南']);
     result.tagsByFile = dbService.getTagsMap();
     if (result.prefs.panes.left.tabs.length === 0 && result.prefs.panes.right.tabs.length === 0) {
@@ -304,13 +317,33 @@ function registerIpcHandlers(): void {
     const root = requireWorkspaceRoot();
     const newRelPath = await renameEntry(root, oldRelPath, newName);
     dbService.renameFilePath(oldRelPath, newRelPath);
-    return newRelPath;
+    const stat = await fs.stat(resolveSafePath(root, newRelPath));
+    const repairedFiles = await repairMarkdownLinksOnMove(
+      root,
+      oldRelPath,
+      newRelPath,
+      stat.isDirectory()
+    );
+    for (const f of repairedFiles) {
+      await dbService.upsertFile(root, f);
+    }
+    return { newRelPath, repairedFiles, repairedCount: repairedFiles.length };
   });
   ipcMain.handle('fs:moveEntry', async (_e, srcRelPath: string, destFolderRelPath: string) => {
     const root = requireWorkspaceRoot();
     const newRelPath = await moveEntry(root, srcRelPath, destFolderRelPath);
     dbService.renameFilePath(srcRelPath, newRelPath);
-    return newRelPath;
+    const stat = await fs.stat(resolveSafePath(root, newRelPath));
+    const repairedFiles = await repairMarkdownLinksOnMove(
+      root,
+      srcRelPath,
+      newRelPath,
+      stat.isDirectory()
+    );
+    for (const f of repairedFiles) {
+      await dbService.upsertFile(root, f);
+    }
+    return { newRelPath, repairedFiles, repairedCount: repairedFiles.length };
   });
   ipcMain.handle('fs:deleteEntry', async (_e, relPath: string) => {
     const root = requireWorkspaceRoot();
@@ -355,6 +388,58 @@ function registerIpcHandlers(): void {
     const abs = resolveSafePath(requireWorkspaceRoot(), relPath);
     shell.showItemInFolder(abs);
   });
+
+  ipcMain.handle('toolchain:detect', async () => {
+    const s = await loadAppSettings(getAppSettingsPath());
+    return detectToolchains(s.toolchain.customTexBinDir, s.toolchain.customSofficePath);
+  });
+  ipcMain.handle('toolchain:compileLatex', async (_e, texRelPath: string) => {
+    const s = await loadAppSettings(getAppSettingsPath());
+    return compileLatex(
+      requireWorkspaceRoot(),
+      texRelPath,
+      s.toolchain.texCompiler,
+      s.toolchain.customTexBinDir
+    );
+  });
+  ipcMain.handle(
+    'toolchain:synctexForward',
+    async (_e, texRelPath: string, line: number, col: number, pdfCacheRelPath: string) => {
+      const s = await loadAppSettings(getAppSettingsPath());
+      return synctexForward(
+        requireWorkspaceRoot(),
+        texRelPath,
+        line,
+        col,
+        pdfCacheRelPath,
+        s.toolchain.customTexBinDir
+      );
+    }
+  );
+  ipcMain.handle(
+    'toolchain:synctexInverse',
+    async (_e, pdfCacheRelPath: string, page: number, x: number, y: number) => {
+      const s = await loadAppSettings(getAppSettingsPath());
+      return synctexInverse(
+        requireWorkspaceRoot(),
+        pdfCacheRelPath,
+        page,
+        x,
+        y,
+        s.toolchain.customTexBinDir
+      );
+    }
+  );
+  ipcMain.handle('toolchain:parseOffice', (_e, relPath: string) =>
+    parseOfficeDocument(requireWorkspaceRoot(), relPath)
+  );
+  ipcMain.handle('toolchain:convertOfficeToPdf', async (_e, relPath: string) => {
+    const s = await loadAppSettings(getAppSettingsPath());
+    return convertOfficeToPdf(requireWorkspaceRoot(), relPath, s.toolchain.customSofficePath);
+  });
+  ipcMain.handle('toolchain:readCacheBinary', (_e, cacheRelPath: string) =>
+    readToolchainCacheBinary(requireWorkspaceRoot(), cacheRelPath)
+  );
 }
 
 app.whenReady().then(async () => {

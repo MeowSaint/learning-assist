@@ -4,6 +4,8 @@ export type LeftSidebarTab = 'files' | 'search' | 'tags';
 export type RightSidebarTab = 'outline' | 'backlinks' | 'annotations';
 export type EditorViewMode = 'source' | 'split' | 'preview';
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
+export type TexCompilerPreference = 'auto' | 'latexmk' | 'xelatex' | 'tectonic' | 'pdflatex';
+export type OfficeViewPreference = 'auto' | 'fast' | 'pdf';
 
 export interface AppSettings {
   appearance: {
@@ -30,6 +32,12 @@ export interface AppSettings {
     restoreLastWorkspace: boolean;
     confirmBeforeDelete: boolean;
   };
+  toolchain: {
+    texCompiler: TexCompilerPreference;
+    customTexBinDir: string;
+    customSofficePath: string;
+    officeDefaultView: OfficeViewPreference;
+  };
 }
 
 export interface AppSettingsPatch {
@@ -37,6 +45,79 @@ export interface AppSettingsPatch {
   editor?: Partial<AppSettings['editor']>;
   reader?: Partial<AppSettings['reader']>;
   general?: Partial<AppSettings['general']>;
+  toolchain?: Partial<AppSettings['toolchain']>;
+}
+
+export interface ToolchainStatus {
+  tex: {
+    available: boolean;
+    preferredBin: string | null;
+    compilers: {
+      tectonic: string | null;
+      latexmk: string | null;
+      xelatex: string | null;
+      pdflatex: string | null;
+    };
+    synctex: string | null;
+  };
+  libreoffice: {
+    available: boolean;
+    sofficePath: string | null;
+  };
+}
+
+export interface LatexCompileResult {
+  success: boolean;
+  compilerUsed: string;
+  pdfCacheRelPath: string | null;
+  durationMs: number;
+  log: string;
+  errors: Array<{ line: number | null; message: string }>;
+}
+
+export interface SyncTexForwardResult {
+  ok: boolean;
+  page: number | null;
+}
+
+export interface SyncTexInverseResult {
+  ok: boolean;
+  texRelPath: string | null;
+  line: number | null;
+}
+
+export interface PptxSlideData {
+  index: number;
+  title: string;
+  paragraphs: string[];
+  notes: string;
+  images: Array<{ name: string; dataUrl: string }>;
+}
+
+export type OfficeFallbackData =
+  | {
+      kind: 'docx';
+      html: string;
+      text: string;
+      warnings: string[];
+    }
+  | {
+      kind: 'pptx';
+      slides: PptxSlideData[];
+      text: string;
+    };
+
+export interface OfficeConvertResult {
+  ok: boolean;
+  pdfCacheRelPath: string | null;
+  cached: boolean;
+  error?: string;
+}
+
+export interface RenameMoveResult {
+  newRelPath: string;
+  repairedFiles: string[];
+  repairedCount: number;
 }
 
 export interface FileNode {
@@ -144,8 +225,8 @@ export interface LearningAssistAPI {
     readBinary: (relPath: string) => Promise<Uint8Array>;
     createFile: (parentRelPath: string, name: string, initialContent?: string) => Promise<string>;
     createFolder: (parentRelPath: string, name: string) => Promise<string>;
-    renameEntry: (oldRelPath: string, newName: string) => Promise<string>;
-    moveEntry: (srcRelPath: string, destFolderRelPath: string) => Promise<string>;
+    renameEntry: (oldRelPath: string, newName: string) => Promise<RenameMoveResult>;
+    moveEntry: (srcRelPath: string, destFolderRelPath: string) => Promise<RenameMoveResult>;
     deleteEntry: (relPath: string) => Promise<void>;
     savePastedImage: (
       noteRelPath: string,
@@ -175,6 +256,25 @@ export interface LearningAssistAPI {
   shell: {
     openExternalEditor: (relPath: string) => Promise<void>;
     revealInExplorer: (relPath: string) => Promise<void>;
+  };
+  toolchain: {
+    detect: () => Promise<ToolchainStatus>;
+    compileLatex: (texRelPath: string) => Promise<LatexCompileResult>;
+    synctexForward: (
+      texRelPath: string,
+      line: number,
+      col: number,
+      pdfCacheRelPath: string
+    ) => Promise<SyncTexForwardResult>;
+    synctexInverse: (
+      pdfCacheRelPath: string,
+      page: number,
+      x: number,
+      y: number
+    ) => Promise<SyncTexInverseResult>;
+    parseOffice: (relPath: string) => Promise<OfficeFallbackData>;
+    convertOfficeToPdf: (relPath: string) => Promise<OfficeConvertResult>;
+    readCacheBinary: (cacheRelPath: string) => Promise<Uint8Array>;
   };
 }
 

@@ -71,6 +71,18 @@ const api: LearningAssistAPI = {
   shell: {
     openExternalEditor: (relPath: string) => ipcRenderer.invoke('shell:openExternalEditor', relPath),
     revealInExplorer: (relPath: string) => ipcRenderer.invoke('shell:revealInExplorer', relPath)
+  },
+  toolchain: {
+    detect: () => ipcRenderer.invoke('toolchain:detect'),
+    compileLatex: (texRelPath: string) => ipcRenderer.invoke('toolchain:compileLatex', texRelPath),
+    synctexForward: (texRelPath: string, line: number, col: number, pdfCacheRelPath: string) =>
+      ipcRenderer.invoke('toolchain:synctexForward', texRelPath, line, col, pdfCacheRelPath),
+    synctexInverse: (pdfCacheRelPath: string, page: number, x: number, y: number) =>
+      ipcRenderer.invoke('toolchain:synctexInverse', pdfCacheRelPath, page, x, y),
+    parseOffice: (relPath: string) => ipcRenderer.invoke('toolchain:parseOffice', relPath),
+    convertOfficeToPdf: (relPath: string) => ipcRenderer.invoke('toolchain:convertOfficeToPdf', relPath),
+    readCacheBinary: (cacheRelPath: string) =>
+      ipcRenderer.invoke('toolchain:readCacheBinary', cacheRelPath)
   }
 };
 

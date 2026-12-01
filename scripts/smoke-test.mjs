@@ -19,14 +19,17 @@ import { DbService } from ${JSON.stringify(path.resolve('electron/services/dbSer
 import {
   buildFileTree,
   createFileEntry,
+  createFolderEntry,
   loadAnnotations,
   loadWorkspacePrefs,
+  moveEntry,
   renameEntry,
   resolveSafePath,
   saveAnnotations,
   savePastedImage,
   saveWorkspacePrefs
 } from ${JSON.stringify(path.resolve('electron/services/fileService.ts'))};
+import { repairMarkdownLinksOnMove } from ${JSON.stringify(path.resolve('electron/services/linkService.ts'))};
 import { createSampleWorkspace } from ${JSON.stringify(path.resolve('electron/services/sampleVault.ts'))};
 import {
   DEFAULT_APP_SETTINGS,
@@ -34,6 +37,15 @@ import {
   resetAppSettings,
   updateAppSettings
 } from ${JSON.stringify(path.resolve('electron/services/settingsService.ts'))};
+import {
+  compileLatex,
+  convertOfficeToPdf,
+  detectToolchains,
+  parseOfficeDocument,
+  readCacheBinary,
+  synctexForward,
+  synctexInverse
+} from ${JSON.stringify(path.resolve('electron/services/toolchainService.ts'))};
 
 async function run() {
   const vault = ${JSON.stringify(vaultDir)};
@@ -129,8 +141,75 @@ async function run() {
   assert.ok(p2Text.includes('Spectral Theorem'), 'Page 2 text extracted');
   await pdfDoc.destroy();
 
+  // 8. Verify FTS5 indexes DOCX & PPTX text content
+  const pptHits = db.search('施密特正交化');
+  assert.ok(pptHits.some((h) => h.relPath.endsWith('矩阵复习讲义.pptx')), 'PPTX content searchable via FTS5');
+  const docxHits = db.search('二次型标准化');
+  assert.ok(docxHits.some((h) => h.relPath.endsWith('线性代数习题要点.docx')), 'DOCX content searchable via FTS5');
+
+  // 9. Verify pure-JS DOCX & PPTX fallback parsing
+  const parsedDocx = await parseOfficeDocument(vault, '01_线性代数强化/resources/线性代数习题要点.docx');
+  assert.equal(parsedDocx.kind, 'docx');
+  assert.ok(parsedDocx.html.includes('习题精选题纲'));
+  const parsedPptx = await parseOfficeDocument(vault, '01_线性代数强化/resources/矩阵复习讲义.pptx');
+  assert.equal(parsedPptx.kind, 'pptx');
+  assert.equal(parsedPptx.slides.length, 2);
+  assert.ok(parsedPptx.slides[1].notes.includes('施密特正交化'));
+
+  // 10. Verify link auto-repair on rename & move
+  await createFolderEntry(vault, '01_线性代数强化', 'slides');
+  const movedPdf = await moveEntry(vault, '01_线性代数强化/resources/线性代数第3章.pdf', '01_线性代数强化/slides');
+  const repairedOnMove = await repairMarkdownLinksOnMove(
+    vault,
+    '01_线性代数强化/resources/线性代数第3章.pdf',
+    movedPdf,
+    false
+  );
+  assert.ok(repairedOnMove.includes('01_线性代数强化/notes/特征值笔记.md'), 'Link repaired in 特征值笔记.md');
+  const updatedMd = fs.readFileSync(path.join(vault, '01_线性代数强化', 'notes', '特征值笔记.md'), 'utf8');
+  assert.ok(updatedMd.includes('01_线性代数强化/slides/线性代数第3章.pdf#page=2'), 'PDF #page=2 anchor preserved after move');
+
+  const renamedNote = await renameEntry(vault, '01_线性代数强化/notes/特征值笔记.md', '特征值新笔记.md');
+  const repairedOnRename = await repairMarkdownLinksOnMove(
+    vault,
+    '01_线性代数强化/notes/特征值笔记.md',
+    renamedNote,
+    false
+  );
+  assert.ok(repairedOnRename.includes('01_线性代数强化/notes/快速入门指南.md'), 'Wikilink repaired in 快速入门指南.md');
+  const updatedGuide = fs.readFileSync(path.join(vault, '01_线性代数强化', 'notes', '快速入门指南.md'), 'utf8');
+  assert.ok(updatedGuide.includes('[[特征值新笔记]]'), 'Wikilink updated to [[特征值新笔记]]');
+
+  // 11. Verify LaTeX compile + SyncTeX & LibreOffice PDF conversion (when toolchains are accessible)
+  const tcStatus = await detectToolchains();
+  let texCompiled = false;
+  let officeConverted = false;
+  if (tcStatus.tex.available) {
+    const texRes = await compileLatex(vault, '01_线性代数强化/notes/正交对角化证明.tex', 'xelatex');
+    assert.equal(texRes.success, true, 'LaTeX compile succeeded: ' + texRes.log);
+    assert.ok(texRes.pdfCacheRelPath, 'Compiled PDF cache path returned');
+    const compiledBytes = await readCacheBinary(vault, texRes.pdfCacheRelPath!);
+    assert.ok(Buffer.from(compiledBytes).subarray(0, 5).toString('ascii').startsWith('%PDF-'));
+    if (tcStatus.tex.synctex) {
+      const fwd = await synctexForward(vault, '01_线性代数强化/notes/正交对角化证明.tex', 15, 1, texRes.pdfCacheRelPath!);
+      assert.equal(fwd.ok, true, 'SyncTeX forward succeeded');
+      const inv = await synctexInverse(vault, texRes.pdfCacheRelPath!, 1, 150, 300);
+      assert.equal(inv.ok, true, 'SyncTeX inverse succeeded');
+    }
+    texCompiled = true;
+  }
+  if (tcStatus.libreoffice.available) {
+    const lo1 = await convertOfficeToPdf(vault, '01_线性代数强化/resources/矩阵复习讲义.pptx');
+    assert.equal(lo1.ok, true, 'LibreOffice PPTX->PDF succeeded: ' + lo1.error);
+    assert.equal(lo1.cached, false);
+    const lo2 = await convertOfficeToPdf(vault, '01_线性代数强化/resources/矩阵复习讲义.pptx');
+    assert.equal(lo2.ok, true);
+    assert.equal(lo2.cached, true, 'Second conversion hits cache');
+    officeConverted = true;
+  }
+
   db.close();
-  fs.writeFileSync(${JSON.stringify(resultJson)}, JSON.stringify({ ok: true, count }));
+  fs.writeFileSync(${JSON.stringify(resultJson)}, JSON.stringify({ ok: true, count, texCompiled, officeConverted }));
 }
 
 run().catch((err) => {
@@ -165,7 +244,7 @@ try {
 
   const parsed = JSON.parse(fs.readFileSync(resultJson, 'utf8'));
   assert.equal(parsed.ok, true, parsed.error);
-  console.log(`[smoke-test] PASSED (indexed ${parsed.count} sample files, FTS5 + tags + backlinks + annotations + path-guard verified in Electron runtime)`);
+  console.log(`[smoke-test] PASSED (indexed ${parsed.count} sample files, FTS5 + tags + backlinks + annotations + path-guard + Office fallback + link-repair verified; texCompiled=${parsed.texCompiled}, officeConverted=${parsed.officeConverted})`);
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
 }

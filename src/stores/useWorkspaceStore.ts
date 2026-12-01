@@ -61,6 +61,12 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
   general: {
     restoreLastWorkspace: true,
     confirmBeforeDelete: false
+  },
+  toolchain: {
+    texCompiler: 'auto',
+    customTexBinDir: '',
+    customSofficePath: '',
+    officeDefaultView: 'auto'
   }
 };
 

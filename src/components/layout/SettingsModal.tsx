@@ -1,17 +1,27 @@
 import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
+  CheckCircle2,
   Cpu,
   FileEdit,
   FolderCog,
   Palette,
+  RefreshCw,
   RotateCcw,
   Settings,
-  X
+  X,
+  XCircle
 } from 'lucide-react';
 import { THEME_LIST } from '../../styles/themes';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
-import type { DensityMode, EditorViewMode, HighlightColor } from '../../types/ipc';
+import type {
+  DensityMode,
+  EditorViewMode,
+  HighlightColor,
+  OfficeViewPreference,
+  TexCompilerPreference,
+  ToolchainStatus
+} from '../../types/ipc';
 
 type SettingsSection = 'appearance' | 'editor' | 'reader' | 'general' | 'future';
 
@@ -80,10 +90,37 @@ export const SettingsModal: React.FC = () => {
 
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [folderDraft, setFolderDraft] = useState(settings.editor.pasteImageFolder);
+  const [texBinDraft, setTexBinDraft] = useState(settings.toolchain.customTexBinDir);
+  const [sofficeDraft, setSofficeDraft] = useState(settings.toolchain.customSofficePath);
+  const [toolchainStatus, setToolchainStatus] = useState<ToolchainStatus | null>(null);
+  const [detectingToolchain, setDetectingToolchain] = useState(false);
+
+  const runDetectToolchain = async () => {
+    setDetectingToolchain(true);
+    try {
+      const status = await window.learningAssist.toolchain.detect();
+      setToolchainStatus(status);
+    } finally {
+      setDetectingToolchain(false);
+    }
+  };
 
   useEffect(() => {
     setFolderDraft(settings.editor.pasteImageFolder);
-  }, [settings.editor.pasteImageFolder, settingsModalOpen]);
+    setTexBinDraft(settings.toolchain.customTexBinDir);
+    setSofficeDraft(settings.toolchain.customSofficePath);
+  }, [
+    settings.editor.pasteImageFolder,
+    settings.toolchain.customTexBinDir,
+    settings.toolchain.customSofficePath,
+    settingsModalOpen
+  ]);
+
+  useEffect(() => {
+    if (settingsModalOpen && section === 'future') {
+      void runDetectToolchain();
+    }
+  }, [settingsModalOpen, section]);
 
   useEffect(() => {
     if (!settingsModalOpen) return;
@@ -598,28 +635,198 @@ export const SettingsModal: React.FC = () => {
             )}
 
             {section === 'future' && (
-              <div className="flex flex-col gap-3">
+              <div className="flex flex-col gap-3.5">
                 <div
-                  className="p-3.5 rounded-[10px]"
+                  className="p-3.5 rounded-[10px] flex flex-col gap-2.5"
                   style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
                 >
-                  <div className="text-[13px] font-semibold mb-1" style={{ color: 'var(--accent)' }}>
-                    Phase 2 工具链预留槽位（LaTeX & Office 转换）
+                  <div className="flex items-center justify-between">
+                    <div className="text-[13px] font-semibold" style={{ color: 'var(--accent)' }}>
+                      本地工具链状态检测（LaTeX & LibreOffice）
+                    </div>
+                    <button
+                      onClick={() => void runDetectToolchain()}
+                      disabled={detectingToolchain}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded-[7px] text-[11.5px] cursor-pointer"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--text-muted)'
+                      }}
+                    >
+                      <RefreshCw size={12} className={detectingToolchain ? 'animate-spin' : ''} />
+                      <span>{detectingToolchain ? '检测中...' : '重新检测'}</span>
+                    </button>
                   </div>
-                  <div className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    下一阶段接入 `.tex` 编译与 `.pptx/.docx` 高保真转换后，TeX 编译器选择（XeLaTeX / Tectonic / MiKTeX）与 LibreOffice 可执行路径将统一配置于此。
+
+                  {toolchainStatus && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[12px]">
+                      <div
+                        className="p-2.5 rounded-[8px]"
+                        style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold mb-1">
+                          {toolchainStatus.tex.available ? (
+                            <CheckCircle2 size={14} style={{ color: 'var(--green)' }} />
+                          ) : (
+                            <XCircle size={14} style={{ color: 'var(--amber)' }} />
+                          )}
+                          <span>TeX 工具链</span>
+                        </div>
+                        <div className="text-[11px] font-mono break-all" style={{ color: 'var(--text-muted)' }}>
+                          {toolchainStatus.tex.available
+                            ? `就绪 (${[
+                                toolchainStatus.tex.compilers.xelatex && 'xelatex',
+                                toolchainStatus.tex.compilers.latexmk && 'latexmk',
+                                toolchainStatus.tex.compilers.tectonic && 'tectonic',
+                                toolchainStatus.tex.synctex && 'synctex'
+                              ]
+                                .filter(Boolean)
+                                .join(' / ')})`
+                            : '未检测到（编辑 .tex 将自动使用前端草稿预览）'}
+                        </div>
+                      </div>
+
+                      <div
+                        className="p-2.5 rounded-[8px]"
+                        style={{ background: 'var(--surface)', border: '1px solid var(--border)' }}
+                      >
+                        <div className="flex items-center gap-1.5 font-semibold mb-1">
+                          {toolchainStatus.libreoffice.available ? (
+                            <CheckCircle2 size={14} style={{ color: 'var(--green)' }} />
+                          ) : (
+                            <XCircle size={14} style={{ color: 'var(--amber)' }} />
+                          )}
+                          <span>LibreOffice</span>
+                        </div>
+                        <div className="text-[11px] font-mono break-all" style={{ color: 'var(--text-muted)' }}>
+                          {toolchainStatus.libreoffice.sofficePath ??
+                            '未检测到（打开 .pptx/.docx 将使用纯前端预览）'}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div
+                  className="flex items-center justify-between gap-4 p-3 rounded-[10px]"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div>
+                    <div className="text-[13px] font-medium">首选 LaTeX 编译器</div>
+                    <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                      自动模式下优先使用 XeLaTeX / Tectonic，支持 SyncTeX 双向定位
+                    </div>
+                  </div>
+                  <select
+                    value={settings.toolchain.texCompiler}
+                    onChange={(e) =>
+                      void updateSettings({
+                        toolchain: { texCompiler: e.target.value as TexCompilerPreference }
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-[8px] text-[12px] outline-none cursor-pointer"
+                    style={{
+                      background: 'var(--surface)',
+                      border: '1px solid var(--border-strong)',
+                      color: 'var(--text)'
+                    }}
+                  >
+                    <option value="auto">自动探测优先</option>
+                    <option value="xelatex">XeLaTeX</option>
+                    <option value="latexmk">Latexmk (-xelatex)</option>
+                    <option value="tectonic">Tectonic</option>
+                    <option value="pdflatex">pdfLaTeX</option>
+                  </select>
+                </div>
+
+                <div
+                  className="flex items-center justify-between gap-4 p-3 rounded-[10px]"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div>
+                    <div className="text-[13px] font-medium">Office 文档（DOCX / PPTX）默认视图</div>
+                    <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                      智能模式：DOCX 默认秒开，PPTX 有 LibreOffice 时优先高保真 PDF
+                    </div>
+                  </div>
+                  <select
+                    value={settings.toolchain.officeDefaultView}
+                    onChange={(e) =>
+                      void updateSettings({
+                        toolchain: { officeDefaultView: e.target.value as OfficeViewPreference }
+                      })
+                    }
+                    className="px-2.5 py-1.5 rounded-[8px] text-[12px] outline-none cursor-pointer"
+                    style={{
+                      background: 'var(--surface)',
+                      border: '1px solid var(--border-strong)',
+                      color: 'var(--text)'
+                    }}
+                  >
+                    <option value="auto">智能匹配（推荐）</option>
+                    <option value="fast">纯前端极速视图</option>
+                    <option value="pdf">优先 LibreOffice 高保真 PDF</option>
+                  </select>
+                </div>
+
+                <div
+                  className="flex flex-col gap-2 p-3 rounded-[10px]"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="text-[13px] font-medium">自定义 TeX bin 目录（可选，留空自动探测）</div>
+                  <div className="flex gap-2">
+                    <input
+                      value={texBinDraft}
+                      onChange={(e) => setTexBinDraft(e.target.value)}
+                      onBlur={() =>
+                        void updateSettings({
+                          toolchain: { customTexBinDir: texBinDraft }
+                        }).then(runDetectToolchain)
+                      }
+                      placeholder="例如 C:\texlive\2026\bin\windows"
+                      className="flex-1 px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border-strong)',
+                        color: 'var(--text)'
+                      }}
+                    />
                   </div>
                 </div>
 
                 <div
-                  className="p-3.5 rounded-[10px]"
+                  className="flex flex-col gap-2 p-3 rounded-[10px]"
                   style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
                 >
-                  <div className="text-[13px] font-semibold mb-1" style={{ color: 'var(--accent)' }}>
-                    Phase 4 AI 通道与内置浏览器槽位（DeepSeek / Magpie）
+                  <div className="text-[13px] font-medium">自定义 LibreOffice soffice.exe 路径（可选）</div>
+                  <input
+                    value={sofficeDraft}
+                    onChange={(e) => setSofficeDraft(e.target.value)}
+                    onBlur={() =>
+                      void updateSettings({
+                        toolchain: { customSofficePath: sofficeDraft }
+                      }).then(runDetectToolchain)
+                    }
+                    placeholder="例如 C:\Program Files\LibreOffice\program\soffice.exe"
+                    className="w-full px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
+                    style={{
+                      background: 'var(--surface)',
+                      border: '1px solid var(--border-strong)',
+                      color: 'var(--text)'
+                    }}
+                  />
+                </div>
+
+                <div
+                  className="p-3 rounded-[10px]"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="text-[12.5px] font-semibold mb-1" style={{ color: 'var(--text-soft)' }}>
+                    Phase 4 AI 通道预留（DeepSeek / Magpie）
                   </div>
-                  <div className="text-[12px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-                    后续接入 DeepSeek API Key（系统加密凭据存储）与本地 Magpie 网关（默认端点 `http://127.0.0.1:3425/v1`）以及浏览器默认下载子目录设置时，也将直接归口本设置中心管理。
+                  <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                    后续接入 DeepSeek API Key（系统加密凭据）与本地 Magpie 网关（默认端点 127.0.0.1:3425/v1）后也将统一归口于本页签配置。
                   </div>
                 </div>
               </div>

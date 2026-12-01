@@ -22,6 +22,10 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
 interface PdfViewerPaneProps {
   paneId: PaneId;
   relPath: string;
+  sourceKind?: 'workspace' | 'cache';
+  reloadSeq?: number;
+  overridePage?: { page: number; seq: number } | null;
+  onPageDoubleClick?: (pageNum: number, xPt: number, yPt: number) => void;
 }
 
 interface PdfPageViewProps {
@@ -32,6 +36,7 @@ interface PdfPageViewProps {
   annotationCount: number;
   onVisible: (pageNum: number) => void;
   onTextSelected: (pageNum: number, text: string, rect: { x: number; y: number }) => void;
+  onDoubleClick?: (pageNum: number, xPt: number, yPt: number) => void;
 }
 
 interface OutlineItem {
@@ -47,7 +52,8 @@ const PdfPageView: React.FC<PdfPageViewProps> = ({
   searchQuery,
   annotationCount,
   onVisible,
-  onTextSelected
+  onTextSelected,
+  onDoubleClick
 }) => {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -162,11 +168,20 @@ const PdfPageView: React.FC<PdfPageViewProps> = ({
     });
   };
 
+  const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!onDoubleClick || !wrapRef.current) return;
+    const rect = wrapRef.current.getBoundingClientRect();
+    const xPt = (e.clientX - rect.left) / scale;
+    const yPt = (e.clientY - rect.top) / scale;
+    onDoubleClick(pageNumber, xPt, yPt);
+  };
+
   return (
     <div
       ref={wrapRef}
       data-pdf-page={pageNumber}
       onMouseUp={handleMouseUp}
+      onDoubleClick={handleDoubleClick}
       className="pdf-page-wrap"
       style={{ width: size.w, height: size.h }}
     >
@@ -186,7 +201,14 @@ const PdfPageView: React.FC<PdfPageViewProps> = ({
   );
 };
 
-export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath }) => {
+export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
+  paneId,
+  relPath,
+  sourceKind = 'workspace',
+  reloadSeq = 0,
+  overridePage = null,
+  onPageDoubleClick
+}) => {
   const {
     settings,
     pdfTargetPages,
@@ -220,8 +242,10 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
   const annotations = annotationsByPdf[relPath] ?? [];
 
   useEffect(() => {
-    void loadAnnotationsForPdf(relPath);
-  }, [relPath, loadAnnotationsForPdf]);
+    if (sourceKind === 'workspace') {
+      void loadAnnotationsForPdf(relPath);
+    }
+  }, [relPath, sourceKind, loadAnnotationsForPdf]);
 
   // Load PDF bytes from Electron main process
   useEffect(() => {
@@ -233,7 +257,10 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
 
     void (async () => {
       try {
-        const bytes = await window.learningAssist.fs.readBinary(relPath);
+        const bytes =
+          sourceKind === 'cache'
+            ? await window.learningAssist.toolchain.readCacheBinary(relPath)
+            : await window.learningAssist.fs.readBinary(relPath);
         if (cancelled) return;
         const task = pdfjsLib.getDocument({ data: new Uint8Array(bytes) });
         loadedDoc = await task.promise;
@@ -293,7 +320,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
       cancelled = true;
       void loadedDoc?.destroy();
     };
-  }, [relPath]);
+  }, [relPath, sourceKind, reloadSeq]);
 
   const scrollToPage = useCallback(
     (pageNum: number) => {
@@ -308,8 +335,8 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
     [numPages]
   );
 
-  // Jump when external anchor link triggers pdfTargetPages
-  const targetRecord = pdfTargetPages[relPath];
+  // Jump when external anchor link or SyncTeX triggers target page
+  const targetRecord = overridePage ?? pdfTargetPages[relPath];
   useEffect(() => {
     if (!targetRecord || !pdfDoc) return;
     const t = setTimeout(() => {
@@ -562,9 +589,14 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
                 pageNumber={pageNum}
                 scale={scale}
                 searchQuery={searchQuery}
-                annotationCount={annotations.filter((a) => a.page === pageNum).length}
+                annotationCount={
+                  sourceKind === 'workspace'
+                    ? annotations.filter((a) => a.page === pageNum).length
+                    : 0
+                }
                 onVisible={handleVisible}
                 onTextSelected={handleTextSelected}
+                onDoubleClick={onPageDoubleClick}
               />
             ))}
         </div>

@@ -3,6 +3,7 @@ import path from 'node:path';
 import * as sqlite from 'node:sqlite';
 import type { BacklinkItem, SearchHit, TagInfo } from '../../src/types/ipc.js';
 import { ensureMetaDirs, resolveSafePath, toPosixRel } from './fileService.js';
+import { extractOfficeSearchText } from './toolchainService.js';
 
 type SqliteStatement = {
   run: (...params: unknown[]) => unknown;
@@ -223,6 +224,12 @@ export class DbService {
     if (TEXT_EXTS.has(ext) && stat.size <= 2 * 1024 * 1024) {
       try {
         content = await fs.readFile(abs, 'utf8');
+      } catch {
+        content = '';
+      }
+    } else if ((ext === 'docx' || ext === 'pptx') && stat.size <= 20 * 1024 * 1024) {
+      try {
+        content = await extractOfficeSearchText(abs);
       } catch {
         content = '';
       }
