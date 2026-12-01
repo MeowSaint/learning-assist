@@ -3,8 +3,20 @@ import type { FSWatcher } from 'chokidar';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { AppInfo, PdfAnnotation, WorkspaceOpenResult, WorkspacePrefs } from '../src/types/ipc.js';
+import type {
+  AppInfo,
+  AppSettingsPatch,
+  PdfAnnotation,
+  WorkspaceOpenResult,
+  WorkspacePrefs
+} from '../src/types/ipc.js';
 import { DbService } from './services/dbService.js';
+import {
+  THEME_CANVAS_COLORS,
+  loadAppSettings,
+  resetAppSettings,
+  updateAppSettings
+} from './services/settingsService.js';
 import {
   buildFileTree,
   createFileEntry,
@@ -44,6 +56,10 @@ let workspaceWatcher: FSWatcher | null = null;
 
 function getAppConfigPath(): string {
   return path.join(app.getPath('userData'), 'app-config.json');
+}
+
+function getAppSettingsPath(): string {
+  return path.join(app.getPath('userData'), 'app-settings.json');
 }
 
 async function readAppInfo(): Promise<AppInfo> {
@@ -113,7 +129,8 @@ async function openWorkspaceInternal(rootPath: string): Promise<WorkspaceOpenRes
   await dbService.openWorkspace(resolved);
   await dbService.reindexAll(resolved);
 
-  const prefs = await loadWorkspacePrefs(resolved);
+  const appSettings = await loadAppSettings(getAppSettingsPath());
+  const prefs = await loadWorkspacePrefs(resolved, appSettings);
   const tree = await buildFileTree(resolved);
   const tagsByFile = dbService.getTagsMap();
   await recordRecentWorkspace(resolved);
@@ -159,7 +176,7 @@ async function openWorkspaceInternal(rootPath: string): Promise<WorkspaceOpenRes
   };
 }
 
-function createMainWindow(): void {
+function createMainWindow(backgroundColor: string): void {
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -167,7 +184,7 @@ function createMainWindow(): void {
     minHeight: 640,
     frame: false,
     title: 'learningAssist',
-    backgroundColor: '#eaf0f7',
+    backgroundColor,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -302,9 +319,15 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle(
     'fs:savePastedImage',
-    (_e, noteRelPath: string, base64Data: string, ext: string) =>
-      savePastedImage(requireWorkspaceRoot(), noteRelPath, base64Data, ext)
+    (_e, noteRelPath: string, base64Data: string, ext: string, folderName?: string) =>
+      savePastedImage(requireWorkspaceRoot(), noteRelPath, base64Data, ext, folderName)
   );
+
+  ipcMain.handle('settings:get', () => loadAppSettings(getAppSettingsPath()));
+  ipcMain.handle('settings:update', (_e, patch: AppSettingsPatch) =>
+    updateAppSettings(getAppSettingsPath(), patch)
+  );
+  ipcMain.handle('settings:reset', () => resetAppSettings(getAppSettingsPath()));
 
   ipcMain.handle('db:search', (_e, query: string) => dbService.search(query));
   ipcMain.handle('db:getAllTags', () => dbService.getAllTags());
@@ -334,7 +357,7 @@ function registerIpcHandlers(): void {
   });
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   protocol.handle('la-asset', (request) => {
     if (!currentWorkspaceRoot) {
       return new Response('Workspace not open', { status: 404 });
@@ -350,11 +373,16 @@ app.whenReady().then(() => {
   });
 
   registerIpcHandlers();
-  createMainWindow();
+  const startupSettings = await loadAppSettings(getAppSettingsPath());
+  const bg =
+    startupSettings.appearance.customCanvasColor ??
+    THEME_CANVAS_COLORS[startupSettings.appearance.themeId] ??
+    '#131629';
+  createMainWindow(bg);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
+      createMainWindow(bg);
     }
   });
 });

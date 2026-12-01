@@ -3,6 +3,41 @@ export type DensityMode = 'compact' | 'comfortable' | 'spacious';
 export type LeftSidebarTab = 'files' | 'search' | 'tags';
 export type RightSidebarTab = 'outline' | 'backlinks' | 'annotations';
 export type EditorViewMode = 'source' | 'split' | 'preview';
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
+
+export interface AppSettings {
+  appearance: {
+    themeId: ThemeId;
+    customCanvasColor: string | null;
+    density: DensityMode;
+    fontSize: number;
+    defaultSplitEnabled: boolean;
+  };
+  editor: {
+    vimEnabled: boolean;
+    defaultViewMode: EditorViewMode;
+    autoSaveDelayMs: number;
+    wordWrap: boolean;
+    lineNumbers: boolean;
+    pasteImageFolder: string;
+  };
+  reader: {
+    defaultPdfScale: number;
+    defaultHighlightColor: HighlightColor;
+    pomodoroMinutes: number;
+  };
+  general: {
+    restoreLastWorkspace: boolean;
+    confirmBeforeDelete: boolean;
+  };
+}
+
+export interface AppSettingsPatch {
+  appearance?: Partial<AppSettings['appearance']>;
+  editor?: Partial<AppSettings['editor']>;
+  reader?: Partial<AppSettings['reader']>;
+  general?: Partial<AppSettings['general']>;
+}
 
 export interface FileNode {
   name: string;
@@ -112,7 +147,17 @@ export interface LearningAssistAPI {
     renameEntry: (oldRelPath: string, newName: string) => Promise<string>;
     moveEntry: (srcRelPath: string, destFolderRelPath: string) => Promise<string>;
     deleteEntry: (relPath: string) => Promise<void>;
-    savePastedImage: (noteRelPath: string, base64Data: string, ext: string) => Promise<string>;
+    savePastedImage: (
+      noteRelPath: string,
+      base64Data: string,
+      ext: string,
+      folderName?: string
+    ) => Promise<string>;
+  };
+  settings: {
+    get: () => Promise<AppSettings>;
+    update: (patch: AppSettingsPatch) => Promise<AppSettings>;
+    reset: () => Promise<AppSettings>;
   };
   db: {
     search: (query: string) => Promise<SearchHit[]>;

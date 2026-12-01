@@ -1,6 +1,8 @@
 import { create } from 'zustand';
 import type {
   AppInfo,
+  AppSettings,
+  AppSettingsPatch,
   DensityMode,
   EditorViewMode,
   FileNode,
@@ -12,7 +14,7 @@ import type {
   WorkspaceOpenResult,
   WorkspacePrefs
 } from '../types/ipc';
-import { applyThemeCssVars } from '../styles/themes';
+import { applyAppAppearance } from '../styles/themes';
 
 export type PaneId = 'left' | 'right';
 
@@ -35,8 +37,35 @@ export interface CursorStatus {
   chars: number;
 }
 
+const DEFAULT_APP_SETTINGS: AppSettings = {
+  appearance: {
+    themeId: 'indigo',
+    customCanvasColor: null,
+    density: 'comfortable',
+    fontSize: 14,
+    defaultSplitEnabled: false
+  },
+  editor: {
+    vimEnabled: true,
+    defaultViewMode: 'split',
+    autoSaveDelayMs: 650,
+    wordWrap: true,
+    lineNumbers: true,
+    pasteImageFolder: 'assets'
+  },
+  reader: {
+    defaultPdfScale: 1.25,
+    defaultHighlightColor: 'yellow',
+    pomodoroMinutes: 25
+  },
+  general: {
+    restoreLastWorkspace: true,
+    confirmBeforeDelete: false
+  }
+};
+
 const DEFAULT_PREFS: WorkspacePrefs = {
-  themeId: 'sky',
+  themeId: 'indigo',
   customCanvasColor: null,
   density: 'comfortable',
   leftSidebarWidth: 256,
@@ -72,6 +101,8 @@ function isPdfPath(relPath: string | null): boolean {
 export interface WorkspaceStoreState {
   // App & Workspace
   appInfo: AppInfo;
+  settings: AppSettings;
+  settingsModalOpen: boolean;
   workspaceRoot: string | null;
   tree: FileNode[];
   tagsByFile: Record<string, string[]>;
@@ -140,6 +171,9 @@ export interface WorkspaceStoreState {
   setLeftTab: (tab: LeftSidebarTab) => void;
   setRightTab: (tab: RightSidebarTab) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setSettingsModalOpen: (open: boolean) => void;
+  updateSettings: (patch: AppSettingsPatch) => Promise<void>;
+  resetSettings: () => Promise<void>;
 
   setActivePane: (pane: PaneId) => void;
   openFile: (
@@ -176,7 +210,8 @@ export interface WorkspaceStoreState {
 
 function hydrateResult(
   set: (partial: Partial<WorkspaceStoreState>) => void,
-  res: WorkspaceOpenResult
+  res: WorkspaceOpenResult,
+  settings: AppSettings
 ) {
   const existingSet = new Set(flattenFiles(res.tree));
   const filterExisting = (tabs: string[]) => tabs.filter((t) => existingSet.has(t));
@@ -198,12 +233,11 @@ function hydrateResult(
     }
   }
 
-  const themeId = res.prefs.themeId ?? DEFAULT_PREFS.themeId;
-  const customCanvasColor = res.prefs.customCanvasColor ?? null;
-  const density = res.prefs.density ?? DEFAULT_PREFS.density;
+  const themeId = res.prefs.themeId ?? settings.appearance.themeId;
+  const customCanvasColor = res.prefs.customCanvasColor ?? settings.appearance.customCanvasColor;
+  const density = res.prefs.density ?? settings.appearance.density;
 
-  applyThemeCssVars(themeId, customCanvasColor);
-  document.body.dataset.density = density;
+  applyAppAppearance(themeId, customCanvasColor, density, settings.appearance.fontSize);
 
   set({
     workspaceRoot: res.rootPath,
@@ -234,12 +268,14 @@ let seqCounter = 1;
 
 export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   appInfo: { lastWorkspacePath: null, recentWorkspaces: [] },
+  settings: DEFAULT_APP_SETTINGS,
+  settingsModalOpen: false,
   workspaceRoot: null,
   tree: [],
   tagsByFile: {},
   loadingWorkspace: false,
 
-  themeId: 'sky',
+  themeId: 'indigo',
   customCanvasColor: null,
   density: 'comfortable',
   leftSidebarWidth: 256,
@@ -275,11 +311,26 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   toastMessage: null,
 
   initApp: async () => {
-    applyThemeCssVars('sky', null);
-    document.body.dataset.density = 'comfortable';
+    const loadedSettings = await window.learningAssist.settings.get();
+    applyAppAppearance(
+      loadedSettings.appearance.themeId,
+      loadedSettings.appearance.customCanvasColor,
+      loadedSettings.appearance.density,
+      loadedSettings.appearance.fontSize
+    );
+    set({
+      settings: loadedSettings,
+      themeId: loadedSettings.appearance.themeId,
+      customCanvasColor: loadedSettings.appearance.customCanvasColor,
+      density: loadedSettings.appearance.density,
+      vimEnabled: loadedSettings.editor.vimEnabled,
+      vimMode: loadedSettings.editor.vimEnabled ? 'NORMAL' : 'STANDARD',
+      editorViewMode: loadedSettings.editor.defaultViewMode,
+      pomoSec: loadedSettings.reader.pomodoroMinutes * 60
+    });
     const info = await window.learningAssist.workspace.getAppInfo();
     set({ appInfo: info });
-    if (info.lastWorkspacePath) {
+    if (loadedSettings.general.restoreLastWorkspace && info.lastWorkspacePath) {
       try {
         await get().openWorkspace(info.lastWorkspacePath);
       } catch {
@@ -299,7 +350,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     set({ loadingWorkspace: true });
     try {
       const res = await window.learningAssist.workspace.open(rootPath);
-      hydrateResult(set, res);
+      hydrateResult(set, res, get().settings);
       const info = await window.learningAssist.workspace.getAppInfo();
       set({ appInfo: info });
       get().showToast(`已打开工作区：${res.rootPath}`);
@@ -315,11 +366,21 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     }
     await window.learningAssist.workspace.close();
     const info = await window.learningAssist.workspace.getAppInfo();
+    const s = get().settings;
+    applyAppAppearance(
+      s.appearance.themeId,
+      s.appearance.customCanvasColor,
+      s.appearance.density,
+      s.appearance.fontSize
+    );
     set({
       appInfo: info,
       workspaceRoot: null,
       tree: [],
       tagsByFile: {},
+      themeId: s.appearance.themeId,
+      customCanvasColor: s.appearance.customCanvasColor,
+      density: s.appearance.density,
       panes: {
         left: { tabs: [], activeTab: null },
         right: { tabs: [], activeTab: null }
@@ -341,7 +402,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     try {
       const res = await window.learningAssist.workspace.createSample();
       if (res) {
-        hydrateResult(set, res);
+        hydrateResult(set, res, get().settings);
         const info = await window.learningAssist.workspace.getAppInfo();
         set({ appInfo: info });
         get().showToast('已生成并打开示例学习工作区！');
@@ -362,21 +423,70 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   setTheme: (themeId) => {
-    applyThemeCssVars(themeId, null);
-    set({ themeId, customCanvasColor: null });
-    get().persistPrefsSoon();
+    void get().updateSettings({ appearance: { themeId, customCanvasColor: null } });
   },
 
   setCustomCanvasColor: (color) => {
-    applyThemeCssVars(get().themeId, color);
-    set({ customCanvasColor: color });
-    get().persistPrefsSoon();
+    void get().updateSettings({ appearance: { customCanvasColor: color } });
   },
 
   setDensity: (density) => {
-    document.body.dataset.density = density;
-    set({ density });
+    void get().updateSettings({ appearance: { density } });
+  },
+
+  setSettingsModalOpen: (open) => set({ settingsModalOpen: open }),
+
+  updateSettings: async (patch) => {
+    const next = await window.learningAssist.settings.update(patch);
+    applyAppAppearance(
+      next.appearance.themeId,
+      next.appearance.customCanvasColor,
+      next.appearance.density,
+      next.appearance.fontSize
+    );
+    const cur = get();
+    set({
+      settings: next,
+      themeId: next.appearance.themeId,
+      customCanvasColor: next.appearance.customCanvasColor,
+      density: next.appearance.density,
+      ...(patch.editor?.vimEnabled !== undefined
+        ? {
+            vimEnabled: next.editor.vimEnabled,
+            vimMode: next.editor.vimEnabled ? 'NORMAL' : 'STANDARD'
+          }
+        : {}),
+      ...(patch.editor?.defaultViewMode !== undefined
+        ? { editorViewMode: next.editor.defaultViewMode }
+        : {}),
+      ...(patch.reader?.pomodoroMinutes !== undefined && !cur.pomoRunning
+        ? { pomoSec: next.reader.pomodoroMinutes * 60 }
+        : {})
+    });
     get().persistPrefsSoon();
+  },
+
+  resetSettings: async () => {
+    const next = await window.learningAssist.settings.reset();
+    applyAppAppearance(
+      next.appearance.themeId,
+      next.appearance.customCanvasColor,
+      next.appearance.density,
+      next.appearance.fontSize
+    );
+    set({
+      settings: next,
+      themeId: next.appearance.themeId,
+      customCanvasColor: next.appearance.customCanvasColor,
+      density: next.appearance.density,
+      vimEnabled: next.editor.vimEnabled,
+      vimMode: next.editor.vimEnabled ? 'NORMAL' : 'STANDARD',
+      editorViewMode: next.editor.defaultViewMode,
+      pomoRunning: false,
+      pomoSec: next.reader.pomodoroMinutes * 60
+    });
+    get().persistPrefsSoon();
+    get().showToast('已恢复默认设置（暮光靛蓝）');
   },
 
   setLeftSidebarWidth: (w) => {
@@ -660,15 +770,17 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   resetPomodoro: () => {
-    set({ pomoRunning: false, pomoSec: 25 * 60 });
+    const mins = get().settings.reader.pomodoroMinutes;
+    set({ pomoRunning: false, pomoSec: mins * 60 });
   },
 
   tickPomodoro: () => {
-    const { pomoRunning, pomoSec } = get();
+    const { pomoRunning, pomoSec, settings } = get();
     if (!pomoRunning) return;
+    const mins = settings.reader.pomodoroMinutes;
     if (pomoSec <= 1) {
-      set({ pomoRunning: false, pomoSec: 25 * 60 });
-      get().showToast('本次 25 分钟专注番茄钟已完成！');
+      set({ pomoRunning: false, pomoSec: mins * 60 });
+      get().showToast(`本次 ${mins} 分钟专注番茄钟已完成！`);
     } else {
       set({ pomoSec: pomoSec - 1 });
     }

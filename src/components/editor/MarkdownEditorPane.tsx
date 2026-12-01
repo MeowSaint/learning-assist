@@ -14,6 +14,7 @@ export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, 
     editorViewMode,
     tagsByFile,
     dirtyFiles,
+    settings,
     setEditorViewMode,
     setFileDirty,
     setLiveNoteContent,
@@ -77,11 +78,14 @@ export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, 
       setFileDirty(relPath, true);
 
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
-        void performSave();
-      }, 650);
+      const delay = settings.editor.autoSaveDelayMs;
+      if (delay > 0) {
+        saveTimerRef.current = setTimeout(() => {
+          void performSave();
+        }, delay);
+      }
     },
-    [relPath, performSave, setFileDirty, setLiveNoteContent]
+    [relPath, performSave, setFileDirty, setLiveNoteContent, settings.editor.autoSaveDelayMs]
   );
 
   const isDirty = Boolean(dirtyFiles[relPath]);

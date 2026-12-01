@@ -188,6 +188,7 @@ const PdfPageView: React.FC<PdfPageViewProps> = ({
 
 export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath }) => {
   const {
+    settings,
     pdfTargetPages,
     annotationsByPdf,
     setActivePane,
@@ -202,7 +203,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
-  const [scale, setScale] = useState(1.25);
+  const [scale, setScale] = useState(() => settings.reader.defaultPdfScale);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showOutline, setShowOutline] = useState(false);
@@ -602,7 +603,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({ paneId, relPath })
                 page: selectionPopup.page,
                 text: selectionPopup.text,
                 comment: '',
-                color: 'yellow'
+                color: settings.reader.defaultHighlightColor
               });
               setSelectionPopup(null);
               window.getSelection()?.removeAllRanges();

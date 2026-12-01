@@ -52,6 +52,8 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   const viewRef = useRef<EditorView | null>(null);
   const vimCompartmentRef = useRef(new Compartment());
   const themeCompartmentRef = useRef(new Compartment());
+  const lineNumbersCompartmentRef = useRef(new Compartment());
+  const wordWrapCompartmentRef = useRef(new Compartment());
   const onChangeRef = useRef(onChange);
   const onSaveRef = useRef(onSave);
   const onFocusRef = useRef(onFocusPane);
@@ -66,6 +68,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   const {
     themeId,
     vimEnabled,
+    settings,
     pendingNoteInsert,
     pendingJumpLine,
     setVimMode,
@@ -74,6 +77,9 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
     clearPendingJumpLine,
     showToast
   } = useWorkspaceStore();
+
+  const pasteImageFolderRef = useRef(settings.editor.pasteImageFolder);
+  pasteImageFolderRef.current = settings.editor.pasteImageFolder;
 
   const isDark = THEMES[themeId]?.isDark ?? false;
 
@@ -160,7 +166,8 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
                 const imgRel = await window.learningAssist.fs.savePastedImage(
                   relPathRef.current,
                   reader.result,
-                  ext
+                  ext,
+                  pasteImageFolderRef.current
                 );
                 const pos = view.state.selection.main.head;
                 const snippet = `![截图](${imgRel})`;
@@ -196,13 +203,16 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
       extensions: [
         vimCompartmentRef.current.of(vimEnabled ? vim() : []),
         themeCompartmentRef.current.of(baseTheme),
-        lineNumbers(),
-        highlightActiveLineGutter(),
+        lineNumbersCompartmentRef.current.of(
+          settings.editor.lineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : []
+        ),
         highlightActiveLine(),
         history(),
         bracketMatching(),
         highlightSelectionMatches(),
-        EditorView.lineWrapping,
+        wordWrapCompartmentRef.current.of(
+          settings.editor.wordWrap ? EditorView.lineWrapping : []
+        ),
         markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
         syntaxHighlighting(markdownHighlightStyle),
@@ -308,6 +318,21 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
       effects: themeCompartmentRef.current.reconfigure(nextTheme)
     });
   }, [isDark]);
+
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view) return;
+    view.dispatch({
+      effects: [
+        lineNumbersCompartmentRef.current.reconfigure(
+          settings.editor.lineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : []
+        ),
+        wordWrapCompartmentRef.current.reconfigure(
+          settings.editor.wordWrap ? EditorView.lineWrapping : []
+        )
+      ]
+    });
+  }, [settings.editor.lineNumbers, settings.editor.wordWrap]);
 
   // Handle PDF quote insertion requests targeted at this note
   useEffect(() => {

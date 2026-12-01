@@ -5,6 +5,7 @@ import {
   FolderOpen,
   PanelRight,
   Search,
+  Settings,
   Tags
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
@@ -19,7 +20,8 @@ export const ActivityBar: React.FC = () => {
     toggleLeftCollapsed,
     toggleRightCollapsed,
     toggleSplit,
-    openDirectoryDialog
+    openDirectoryDialog,
+    setSettingsModalOpen
   } = useWorkspaceStore();
 
   const btnStyle = (active: boolean): React.CSSProperties => ({
@@ -94,6 +96,15 @@ export const ActivityBar: React.FC = () => {
         style={{ background: 'transparent', color: 'var(--text-muted)' }}
       >
         <FolderOpen size={18} />
+      </button>
+
+      <button
+        onClick={() => setSettingsModalOpen(true)}
+        title="软件设置 (Ctrl+,)"
+        className="grid place-items-center w-[36px] h-[36px] rounded-[10px] border-none cursor-pointer transition-colors"
+        style={{ background: 'transparent', color: 'var(--text-muted)' }}
+      >
+        <Settings size={18} />
       </button>
     </aside>
   );

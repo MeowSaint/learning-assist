@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  AppSettingsPatch,
   FsChangeEvent,
   LearningAssistAPI,
   PdfAnnotation,
@@ -45,8 +46,13 @@ const api: LearningAssistAPI = {
     moveEntry: (srcRelPath: string, destFolderRelPath: string) =>
       ipcRenderer.invoke('fs:moveEntry', srcRelPath, destFolderRelPath),
     deleteEntry: (relPath: string) => ipcRenderer.invoke('fs:deleteEntry', relPath),
-    savePastedImage: (noteRelPath: string, base64Data: string, ext: string) =>
-      ipcRenderer.invoke('fs:savePastedImage', noteRelPath, base64Data, ext)
+    savePastedImage: (noteRelPath: string, base64Data: string, ext: string, folderName?: string) =>
+      ipcRenderer.invoke('fs:savePastedImage', noteRelPath, base64Data, ext, folderName)
+  },
+  settings: {
+    get: () => ipcRenderer.invoke('settings:get'),
+    update: (patch: AppSettingsPatch) => ipcRenderer.invoke('settings:update', patch),
+    reset: () => ipcRenderer.invoke('settings:reset')
   },
   db: {
     search: (query: string) => ipcRenderer.invoke('db:search', query),

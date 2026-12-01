@@ -140,7 +140,7 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
 export const THEME_LIST: ThemePalette[] = Object.values(THEMES);
 
 export function applyThemeCssVars(themeId: ThemeId, customCanvasColor: string | null): void {
-  const palette = THEMES[themeId] ?? THEMES.sky;
+  const palette = THEMES[themeId] ?? THEMES.indigo;
   const root = document.documentElement.style;
   root.setProperty('--canvas', customCanvasColor || palette.canvas);
   root.setProperty('--surface', palette.surface);
@@ -156,4 +156,15 @@ export function applyThemeCssVars(themeId: ThemeId, customCanvasColor: string | 
   root.setProperty('--accent-glow', palette.accentGlow);
   root.setProperty('--shadow', palette.shadow);
   document.body.dataset.themeMode = palette.isDark ? 'dark' : 'light';
+}
+
+export function applyAppAppearance(
+  themeId: ThemeId,
+  customCanvasColor: string | null,
+  density: 'compact' | 'comfortable' | 'spacious',
+  fontSize: number
+): void {
+  applyThemeCssVars(themeId, customCanvasColor);
+  document.body.dataset.density = density;
+  document.documentElement.style.setProperty('--editor-font-size', `${fontSize}px`);
 }

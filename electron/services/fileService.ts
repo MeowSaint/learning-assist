@@ -2,12 +2,13 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import chokidar, { type FSWatcher } from 'chokidar';
-import type { FileNode, PdfAnnotation, WorkspacePrefs } from '../../src/types/ipc.js';
+import type { AppSettings, FileNode, PdfAnnotation, WorkspacePrefs } from '../../src/types/ipc.js';
+import { sanitizeFolderName } from './settingsService.js';
 
 const IGNORED_NAMES = new Set(['.learningAssist', '.git', 'node_modules', 'Thumbs.db', '.DS_Store']);
 
 export const DEFAULT_PREFS: WorkspacePrefs = {
-  themeId: 'sky',
+  themeId: 'indigo',
   customCanvasColor: null,
   density: 'comfortable',
   leftSidebarWidth: 256,
@@ -213,13 +214,15 @@ export async function savePastedImage(
   workspaceRoot: string,
   noteRelPath: string,
   base64Data: string,
-  ext: string
+  ext: string,
+  folderName = 'assets'
 ): Promise<string> {
   const safeExt = (ext || 'png').toLowerCase().replace(/[^a-z0-9]/g, '') || 'png';
+  const safeFolder = sanitizeFolderName(folderName, 'assets');
   const noteNorm = toPosixRel(noteRelPath);
   const noteDir = path.posix.dirname(noteNorm);
   const fileName = `img-${Date.now()}-${crypto.randomBytes(2).toString('hex')}.${safeExt}`;
-  const relInNote = `assets/${fileName}`;
+  const relInNote = `${safeFolder}/${fileName}`;
   const imgRelPath = toPosixRel(noteDir === '.' ? relInNote : path.posix.join(noteDir, relInNote));
   const imgAbs = resolveSafePath(workspaceRoot, imgRelPath);
   await fs.mkdir(path.dirname(imgAbs), { recursive: true });
@@ -228,22 +231,37 @@ export async function savePastedImage(
   return relInNote;
 }
 
-export async function loadWorkspacePrefs(workspaceRoot: string): Promise<WorkspacePrefs> {
+export async function loadWorkspacePrefs(
+  workspaceRoot: string,
+  appSettings?: AppSettings
+): Promise<WorkspacePrefs> {
   await ensureMetaDirs(workspaceRoot);
+  const baseDefaults: WorkspacePrefs = appSettings
+    ? {
+        ...DEFAULT_PREFS,
+        themeId: appSettings.appearance.themeId,
+        customCanvasColor: appSettings.appearance.customCanvasColor,
+        density: appSettings.appearance.density,
+        splitEnabled: appSettings.appearance.defaultSplitEnabled,
+        vimEnabled: appSettings.editor.vimEnabled,
+        editorViewMode: appSettings.editor.defaultViewMode
+      }
+    : { ...DEFAULT_PREFS };
+
   const prefsPath = path.join(workspaceRoot, '.learningAssist', 'workspace.json');
   try {
     const raw = await fs.readFile(prefsPath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<WorkspacePrefs>;
     return {
-      ...DEFAULT_PREFS,
+      ...baseDefaults,
       ...parsed,
       panes: {
-        left: { ...DEFAULT_PREFS.panes.left, ...(parsed.panes?.left ?? {}) },
-        right: { ...DEFAULT_PREFS.panes.right, ...(parsed.panes?.right ?? {}) }
+        left: { ...baseDefaults.panes.left, ...(parsed.panes?.left ?? {}) },
+        right: { ...baseDefaults.panes.right, ...(parsed.panes?.right ?? {}) }
       }
     };
   } catch {
-    return { ...DEFAULT_PREFS };
+    return { ...baseDefaults };
   }
 }
 

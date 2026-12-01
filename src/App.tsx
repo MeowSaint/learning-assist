@@ -8,6 +8,7 @@ import { RightSidebar } from './components/layout/RightSidebar';
 import { StatusBar } from './components/layout/StatusBar';
 import { GapResizer } from './components/layout/GapResizer';
 import { CommandPalette } from './components/layout/CommandPalette';
+import { SettingsModal } from './components/layout/SettingsModal';
 import { WelcomeScreen } from './components/layout/WelcomeScreen';
 
 export const App: React.FC = () => {
@@ -19,11 +20,13 @@ export const App: React.FC = () => {
     rightCollapsed,
     zenMode,
     toastMessage,
+    settingsModalOpen,
     initApp,
     applyFsChange,
     setLeftSidebarWidth,
     setRightSidebarWidth,
     setCommandPaletteOpen,
+    setSettingsModalOpen,
     toggleZenMode
   } = useWorkspaceStore();
 
@@ -34,23 +37,27 @@ export const App: React.FC = () => {
     });
   }, [initApp, applyFsChange]);
 
-  // Global keyboard shortcuts (Ctrl+K / Ctrl+P / F11 / Esc)
+  // Global keyboard shortcuts (Ctrl+K / Ctrl+P / Ctrl+, / F11 / Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'p')) {
         e.preventDefault();
         setCommandPaletteOpen(true);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
+        e.preventDefault();
+        setSettingsModalOpen(!settingsModalOpen);
       } else if (e.key === 'F11') {
         e.preventDefault();
         toggleZenMode();
       } else if (e.key === 'Escape') {
         setCommandPaletteOpen(false);
+        setSettingsModalOpen(false);
         if (zenMode) toggleZenMode(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [zenMode, setCommandPaletteOpen, toggleZenMode]);
+  }, [zenMode, settingsModalOpen, setCommandPaletteOpen, setSettingsModalOpen, toggleZenMode]);
 
   return (
     <div
@@ -98,6 +105,7 @@ export const App: React.FC = () => {
       {!zenMode && <StatusBar />}
 
       <CommandPalette />
+      <SettingsModal />
 
       {toastMessage && (
         <div

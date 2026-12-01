@@ -202,7 +202,16 @@ export const RightSidebar: React.FC = () => {
                 在 PDF 中划词后点击「高亮批注」，批注会保存在 `.learningAssist/annotations/`
               </div>
             ) : (
-              annotations.map((ann) => (
+              annotations.map((ann) => {
+                const colorStyles =
+                  ann.color === 'green'
+                    ? { bg: 'rgba(34, 197, 94, 0.16)', fg: '#22c55e' }
+                    : ann.color === 'blue'
+                    ? { bg: 'rgba(59, 130, 246, 0.16)', fg: '#60a5fa' }
+                    : ann.color === 'pink'
+                    ? { bg: 'rgba(236, 72, 153, 0.16)', fg: '#f472b6' }
+                    : { bg: 'var(--amber-soft)', fg: 'var(--amber)' };
+                return (
                 <div
                   key={ann.id}
                   className="p-2.5 rounded-[10px] flex flex-col gap-1.5"
@@ -215,7 +224,7 @@ export const RightSidebar: React.FC = () => {
                     <button
                       onClick={() => pdfFile && openFile(pdfFile, { page: ann.page })}
                       className="text-[11px] font-semibold px-1.5 py-0.5 rounded cursor-pointer border-none"
-                      style={{ background: 'var(--amber-soft)', color: 'var(--amber)' }}
+                      style={{ background: colorStyles.bg, color: colorStyles.fg }}
                     >
                       第 {ann.page} 页
                     </button>
@@ -251,7 +260,8 @@ export const RightSidebar: React.FC = () => {
                     </div>
                   )}
                 </div>
-              ))
+                );
+              })
             )}
           </div>
         )}

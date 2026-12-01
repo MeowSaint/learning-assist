@@ -53,6 +53,7 @@ export const LeftSidebar: React.FC = () => {
     workspaceRoot,
     tree,
     tagsByFile,
+    settings,
     leftTab,
     leftSidebarWidth,
     activePane,
@@ -87,6 +88,7 @@ export const LeftSidebar: React.FC = () => {
   } | null>(null);
   const [tagEditorTarget, setTagEditorTarget] = useState<string | null>(null);
   const [tagInput, setTagInput] = useState('');
+  const [pendingDeleteNode, setPendingDeleteNode] = useState<FileNode | null>(null);
 
   // Search state
   const [searchQuery, setSearchQuery] = useState('');
@@ -186,7 +188,7 @@ export const LeftSidebar: React.FC = () => {
     }
   };
 
-  const handleDelete = async (node: FileNode) => {
+  const performDelete = async (node: FileNode) => {
     try {
       await window.learningAssist.fs.deleteEntry(node.relPath);
       removeOpenPath(node.relPath);
@@ -194,6 +196,14 @@ export const LeftSidebar: React.FC = () => {
       showToast(`已删除 ${node.name}`);
     } catch (err) {
       showToast(`删除失败: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
+  const handleDelete = (node: FileNode) => {
+    if (settings.general.confirmBeforeDelete) {
+      setPendingDeleteNode(node);
+    } else {
+      void performDelete(node);
     }
   };
 
@@ -754,7 +764,7 @@ export const LeftSidebar: React.FC = () => {
             onClick={() => {
               const target = contextMenu.node;
               setContextMenu(null);
-              void handleDelete(target);
+              handleDelete(target);
             }}
             className="flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] text-left cursor-pointer border-none bg-transparent hover:bg-red-500/10 text-red-500"
           >
@@ -878,6 +888,43 @@ export const LeftSidebar: React.FC = () => {
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* 删除确认弹窗 */}
+      {pendingDeleteNode && (
+        <div className="fixed inset-0 z-50 bg-black/35 flex items-center justify-center p-4">
+          <div className="island w-full max-w-[360px] p-4 flex flex-col gap-3">
+            <div className="font-semibold text-[13.5px]">确认删除</div>
+            <div className="text-[12.5px]" style={{ color: 'var(--text-muted)' }}>
+              确定要删除 <strong style={{ color: 'var(--text)' }}>{pendingDeleteNode.name}</strong> 吗？（将优先移入系统回收站）
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteNode(null)}
+                className="px-3 py-1 rounded-[7px] text-[12px] cursor-pointer"
+                style={{
+                  background: 'var(--surface-alt)',
+                  border: '1px solid var(--border)',
+                  color: 'var(--text-muted)'
+                }}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingDeleteNode;
+                  setPendingDeleteNode(null);
+                  void performDelete(target);
+                }}
+                className="px-3 py-1 rounded-[7px] text-[12px] cursor-pointer border-none text-white"
+                style={{ background: 'var(--red)' }}
+              >
+                确认删除
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </aside>

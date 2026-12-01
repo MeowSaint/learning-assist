@@ -27,6 +27,7 @@ export const CommandPalette: React.FC = () => {
     tree,
     vimEnabled,
     setCommandPaletteOpen,
+    setSettingsModalOpen,
     openFile,
     openDirectoryDialog,
     closeWorkspace,
@@ -82,6 +83,12 @@ export const CommandPalette: React.FC = () => {
         label: '一键生成示例学习工作区',
         badge: '工作区',
         run: () => void createSampleWorkspace()
+      },
+      {
+        id: 'app:settings',
+        label: '打开软件设置中心 (Ctrl+,)',
+        badge: '设置',
+        run: () => setSettingsModalOpen(true)
       },
       {
         id: 'act:split',
@@ -144,6 +151,7 @@ export const CommandPalette: React.FC = () => {
     openDirectoryDialog,
     closeWorkspace,
     createSampleWorkspace,
+    setSettingsModalOpen,
     setTheme,
     setDensity,
     setVimEnabled,

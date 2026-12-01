@@ -28,6 +28,12 @@ import {
   saveWorkspacePrefs
 } from ${JSON.stringify(path.resolve('electron/services/fileService.ts'))};
 import { createSampleWorkspace } from ${JSON.stringify(path.resolve('electron/services/sampleVault.ts'))};
+import {
+  DEFAULT_APP_SETTINGS,
+  loadAppSettings,
+  resetAppSettings,
+  updateAppSettings
+} from ${JSON.stringify(path.resolve('electron/services/settingsService.ts'))};
 
 async function run() {
   const vault = ${JSON.stringify(vaultDir)};
@@ -74,14 +80,34 @@ async function run() {
   assert.ok(renamed.endsWith('renamed.md'));
 
   const tinyPngBase64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
-  const imgRel = await savePastedImage(vault, renamed, tinyPngBase64, 'png');
-  assert.ok(imgRel.startsWith('assets/img-') && imgRel.endsWith('.png'));
+  const imgRel = await savePastedImage(vault, renamed, tinyPngBase64, 'png', 'images');
+  assert.ok(imgRel.startsWith('images/img-') && imgRel.endsWith('.png'));
 
   const prefs = await loadWorkspacePrefs(vault);
+  assert.equal(prefs.themeId, 'indigo', 'Default workspace theme is indigo');
   prefs.themeId = 'obsidian';
   await saveWorkspacePrefs(vault, prefs);
   const reloadedPrefs = await loadWorkspacePrefs(vault);
   assert.equal(reloadedPrefs.themeId, 'obsidian');
+
+  // 6b. Verify global settingsService (indigo default, partial update, clamp, reset)
+  const settingsPath = path.join(${JSON.stringify(tmpDir)}, 'app-settings.json');
+  const initialSettings = await loadAppSettings(settingsPath);
+  assert.equal(initialSettings.appearance.themeId, 'indigo');
+  assert.equal(DEFAULT_APP_SETTINGS.appearance.themeId, 'indigo');
+  const updatedSettings = await updateAppSettings(settingsPath, {
+    appearance: { density: 'compact', fontSize: 16 },
+    editor: { pasteImageFolder: '../custom_imgs', autoSaveDelayMs: 1500 },
+    reader: { pomodoroMinutes: 45, defaultHighlightColor: 'blue' }
+  });
+  assert.equal(updatedSettings.appearance.density, 'compact');
+  assert.equal(updatedSettings.appearance.fontSize, 16);
+  assert.equal(updatedSettings.editor.pasteImageFolder, 'custom_imgs');
+  assert.equal(updatedSettings.reader.pomodoroMinutes, 45);
+  assert.equal(updatedSettings.reader.defaultHighlightColor, 'blue');
+  const resetRes = await resetAppSettings(settingsPath);
+  assert.equal(resetRes.appearance.themeId, 'indigo');
+  assert.equal(resetRes.appearance.density, 'comfortable');
 
   await saveAnnotations(vault, '01_线性代数强化/resources/线性代数第3章.pdf', [
     { id: '1', pdfRelPath: '01_线性代数强化/resources/线性代数第3章.pdf', page: 2, text: 'Spectral Theorem', comment: '重点', color: 'yellow', createdAt: new Date().toISOString() }

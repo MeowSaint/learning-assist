@@ -3,28 +3,29 @@
 @import "pdfjs-dist/web/pdf_viewer.css";
 
 :root {
-  --canvas: #eaf0f7;
-  --surface: #ffffff;
-  --surface-alt: #f5f8fc;
-  --surface-hover: #edf2fa;
-  --text: #182230;
-  --text-muted: #5a6a80;
-  --text-soft: #8594a8;
-  --border: rgba(24, 34, 48, 0.09);
-  --border-strong: rgba(24, 34, 48, 0.16);
-  --accent: #2563eb;
-  --accent-soft: rgba(37, 99, 235, 0.12);
-  --accent-glow: rgba(37, 99, 235, 0.32);
+  --canvas: #131629;
+  --surface: #1b1f38;
+  --surface-alt: #232846;
+  --surface-hover: #2c3257;
+  --text: #eceeff;
+  --text-muted: #a4abcf;
+  --text-soft: #757da3;
+  --border: rgba(220, 225, 255, 0.09);
+  --border-strong: rgba(220, 225, 255, 0.17);
+  --accent: #a78bfa;
+  --accent-soft: rgba(167, 139, 250, 0.18);
+  --accent-glow: rgba(167, 139, 250, 0.35);
   --green: #16a34a;
   --green-soft: rgba(22, 163, 74, 0.14);
   --amber: #d97706;
   --amber-soft: rgba(217, 119, 6, 0.14);
   --red: #dc2626;
   --red-soft: rgba(220, 38, 38, 0.14);
-  --shadow: 0 4px 16px rgba(15, 23, 42, 0.05), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
   --island-radius: 14px;
   --island-gap: 10px;
   --canvas-pad: 10px;
+  --editor-font-size: 14px;
   --font-sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
   --font-mono: "Cascadia Code", "JetBrains Mono", "Fira Code", Consolas, monospace;
 }
@@ -144,7 +145,7 @@ body[data-density="spacious"] {
 /* Markdown 渲染排版 */
 .md-preview {
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--editor-font-size);
   line-height: 1.75;
   word-break: break-word;
 }
@@ -311,7 +312,7 @@ body[data-density="spacious"] {
 .cm-editor {
   height: 100%;
   font-family: var(--font-mono);
-  font-size: 13.5px;
+  font-size: var(--editor-font-size);
   background: var(--surface);
   color: var(--text);
 }

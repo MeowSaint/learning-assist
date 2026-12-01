@@ -8,39 +8,27 @@ import {
   Home,
   Minimize2,
   Minus,
+  Settings,
   Sparkles,
   Square,
   X
 } from 'lucide-react';
-import { THEME_LIST } from '../../styles/themes';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
-import type { DensityMode } from '../../types/ipc';
-
-const DENSITY_OPTIONS: Array<{ id: DensityMode; label: string }> = [
-  { id: 'compact', label: '紧凑' },
-  { id: 'comfortable', label: '舒适' },
-  { id: 'spacious', label: '宽松' }
-];
 
 export const TopBar: React.FC = () => {
   const {
     appInfo,
     workspaceRoot,
-    themeId,
-    customCanvasColor,
-    density,
     splitEnabled,
     zenMode,
-    setTheme,
-    setCustomCanvasColor,
-    setDensity,
     toggleSplit,
     toggleZenMode,
     openDirectoryDialog,
     openWorkspace,
     closeWorkspace,
     createSampleWorkspace,
-    setCommandPaletteOpen
+    setCommandPaletteOpen,
+    setSettingsModalOpen
   } = useWorkspaceStore();
 
   const [isMaximized, setIsMaximized] = useState(false);
@@ -243,87 +231,27 @@ export const TopBar: React.FC = () => {
         )}
       </div>
 
-      {/* 中间：分屏与密度切换 */}
+      {/* 中间：分屏切换 */}
       <div className="no-drag flex items-center gap-2">
-        <button
-          onClick={() => toggleSplit()}
-          title="开启或关闭双卡片分屏对比"
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[12px] font-medium cursor-pointer transition-all"
-          style={{
-            background: splitEnabled ? 'var(--accent-soft)' : 'var(--surface-alt)',
-            color: splitEnabled ? 'var(--accent)' : 'var(--text-muted)',
-            border: `1px solid ${splitEnabled ? 'var(--accent)' : 'var(--border)'}`
-          }}
-        >
-          <Columns2 size={13} />
-          <span>{splitEnabled ? '双屏卡片' : '单屏卡片'}</span>
-        </button>
-
-        <div
-          className="flex items-center gap-0.5 p-[3px] rounded-[10px]"
-          style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
-        >
-          {DENSITY_OPTIONS.map((opt) => {
-            const active = density === opt.id;
-            return (
-              <button
-                key={opt.id}
-                onClick={() => setDensity(opt.id)}
-                className="px-2 py-0.5 rounded-[7px] text-[11.5px] cursor-pointer transition-all border-none"
-                style={{
-                  background: active ? 'var(--surface)' : 'transparent',
-                  color: active ? 'var(--accent)' : 'var(--text-muted)',
-                  fontWeight: active ? 600 : 500,
-                  boxShadow: active ? '0 1px 4px rgba(0,0,0,0.08)' : 'none'
-                }}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
+        {workspaceRoot && (
+          <button
+            onClick={() => toggleSplit()}
+            title="开启或关闭双卡片分屏对比"
+            className="flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] text-[12px] font-medium cursor-pointer transition-all"
+            style={{
+              background: splitEnabled ? 'var(--accent-soft)' : 'var(--surface-alt)',
+              color: splitEnabled ? 'var(--accent)' : 'var(--text-muted)',
+              border: `1px solid ${splitEnabled ? 'var(--accent)' : 'var(--border)'}`
+            }}
+          >
+            <Columns2 size={13} />
+            <span>{splitEnabled ? '双屏卡片' : '单屏卡片'}</span>
+          </button>
+        )}
       </div>
 
-      {/* 右侧：6 色背景卡 + 取色器 + 命令面板 + 专注 + Windows 窗口控制 */}
+      {/* 右侧：命令面板 + 专注 + 设置 + Windows 窗口控制 */}
       <div className="no-drag flex items-center gap-2">
-        <div
-          className="flex items-center gap-1.5 px-2.5 py-1 rounded-full"
-          style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
-        >
-          <span className="text-[11px] mr-0.5 whitespace-nowrap" style={{ color: 'var(--text-muted)' }}>
-            画布色
-          </span>
-          {THEME_LIST.map((t) => {
-            const active = themeId === t.id && !customCanvasColor;
-            return (
-              <button
-                key={t.id}
-                onClick={() => setTheme(t.id)}
-                title={t.name}
-                className="w-[17px] h-[17px] rounded-full cursor-pointer transition-transform hover:scale-115"
-                style={{
-                  background: t.swatchColor,
-                  border: active ? '2px solid var(--accent)' : '2px solid rgba(128,128,128,0.28)',
-                  boxShadow: active ? '0 0 0 2px var(--accent-soft)' : 'none',
-                  transform: active ? 'scale(1.12)' : undefined
-                }}
-              />
-            );
-          })}
-          <label
-            title="自定义画布背景色"
-            className="flex items-center pl-1.5 ml-0.5 cursor-pointer"
-            style={{ borderLeft: '1px solid var(--border-strong)' }}
-          >
-            <input
-              type="color"
-              value={customCanvasColor ?? THEME_LIST.find((t) => t.id === themeId)?.canvas ?? '#eaf0f7'}
-              onChange={(e) => setCustomCanvasColor(e.target.value)}
-              className="w-[18px] h-[18px] p-0 border-none bg-transparent cursor-pointer rounded-full"
-            />
-          </label>
-        </div>
-
         <button
           onClick={() => setCommandPaletteOpen(true)}
           title="全局命令面板 (Ctrl+K)"
@@ -338,18 +266,34 @@ export const TopBar: React.FC = () => {
           <span>Ctrl+K</span>
         </button>
 
+        {workspaceRoot && (
+          <button
+            onClick={() => toggleZenMode()}
+            title="沉浸专注模式 (F11)"
+            className="flex items-center gap-1 h-[30px] px-2.5 rounded-[8px] text-[12px] cursor-pointer"
+            style={{
+              background: zenMode ? 'var(--accent-soft)' : 'var(--surface-alt)',
+              border: `1px solid ${zenMode ? 'var(--accent)' : 'var(--border)'}`,
+              color: zenMode ? 'var(--accent)' : 'var(--text-muted)'
+            }}
+          >
+            <Sparkles size={13} />
+            <span>专注</span>
+          </button>
+        )}
+
         <button
-          onClick={() => toggleZenMode()}
-          title="沉浸专注模式 (F11)"
+          onClick={() => setSettingsModalOpen(true)}
+          title="软件设置 (Ctrl+,)"
           className="flex items-center gap-1 h-[30px] px-2.5 rounded-[8px] text-[12px] cursor-pointer"
           style={{
-            background: zenMode ? 'var(--accent-soft)' : 'var(--surface-alt)',
-            border: `1px solid ${zenMode ? 'var(--accent)' : 'var(--border)'}`,
-            color: zenMode ? 'var(--accent)' : 'var(--text-muted)'
+            background: 'var(--surface-alt)',
+            border: '1px solid var(--border)',
+            color: 'var(--text-muted)'
           }}
         >
-          <Sparkles size={13} />
-          <span>专注</span>
+          <Settings size={13} />
+          <span>设置</span>
         </button>
 
         {/* Windows 原生窗口控制按钮 */}
