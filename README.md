@@ -7,7 +7,7 @@
 
 ---
 
-## 核心特性（当前已实现：Phase 0 + Phase 1 + Phase 2）
+## 核心特性（当前已实现：Phase 0 + Phase 1 + Phase 2 + Phase 3）
 
 ### 1. 浮岛卡片式工作台（Floating Island Workbench）
 - **独立圆角模块 + 留白呼吸感**：顶栏、活动栏、左侧边栏、主分屏卡片、右侧面板与底部状态栏边界互不相连，支持**透明缝隙拖拽手柄**调节栏宽与左右分屏比例。
@@ -35,6 +35,15 @@
   - **DOCX**：`mammoth` 纯前端秒开排版渲染，支持一键切换本机 LibreOffice 高保真 PDF 视图。
   - **PPTX / PPT**：优先调用本机可选 **LibreOffice** 静默转换为高保真缓存 PDF（按文件哈希防重复转换）；未安装时自动使用 OOXML 纯前端解析每页标题、正文要点、内嵌图片与**演讲者备注**，并支持一键摘录到笔记。
   - **统一全文检索**：基于 Electron 内置 `node:sqlite` + **FTS5 (`trigram`)** 对 Markdown、LaTeX、DOCX 与 PPTX 内部正文进行中英文毫秒级全文搜索。
+
+### 5. 学习项目三级规划、看板甘特图与进度诊断引擎（Phase 3）
+- **三级规划结构与多维联动**：基于 SQLite (`projects` -> `milestones` -> `tasks` -> `study_sessions`) 管理学习目标；任务可直接绑定本地 PDF 页码（`#page=N`）、DOCX/PPTX 课件与 Markdown/LaTeX 笔记，支持**按章节/页码区间批量生成学习任务**并一键分屏进入学习工作区。
+- **四视图规划工作台**：
+  - **大纲树**：按阶段里程碑组织任务，支持进度滑块微调、状态勾选与聚焦计时联动；
+  - **四列看板**：`待学习` -> `进行中` -> `复习巩固` -> `已掌握` 原生拖拽流转；
+  - **甘特时间轴**：标注阶段里程碑菱形节点与今日竖线（Today Line），直观识别逾期任务；
+  - **进度与诊断仪表盘**：纯 SVG **燃尽图 / 燃起图**切换，实时对比计划进度 $P_{\text{plan}}$ 与实际进度 $P_{\text{actual}}$，计算偏差 $\Delta P$、估时准确度系数、预计完成日期（ETA）与四级健康状态（超前 / 正常 / 滞后 / 风险预警）。
+- **一键智能重排与专注计时回写**：提供「逾期任务顺延重排」与「按当前真实速度重算排期」；底部状态栏集成**番茄钟 / 正计时秒表**，点击「记录」可将本次专注时长原子写入 `study_sessions` 并自动累加至当前聚焦任务的 `actualHours`。
 
 ---
 
@@ -104,7 +113,7 @@ npm run test:smoke
 - [x] **Phase 0**：Electron 工程脚手架、浮岛工作台框架、6 套主题与布局持久化
 - [x] **Phase 1**：Markdown + Vim + KaTeX/Mermaid、PDF.js 划词锚点与批注、标签与 SQLite FTS5 检索
 - [x] **Phase 2**：LaTeX 编译与 SyncTeX 双向定位、DOCX/PPTX 双模预览与索引、移动文件自动修复双链
-- [ ] **Phase 3**：学习项目三级规划（项目 / 阶段 / 任务）、看板/甘特图、计划 vs 实际进度偏差引擎与燃尽图
+- [x] **Phase 3**：学习项目三级规划（项目 / 阶段 / 任务）、看板/甘特图、计划 vs 实际进度偏差引擎与燃尽图
 - [ ] **Phase 4**：AI 双通道接入（DeepSeek 官方 API + Magpie 本地网关）与内置学习浏览器（`WebContentsView` + Web Clipper）
 - [ ] **Phase 5**：后台索引优化与 Windows 安装包（NSIS / MSIX）发布
 - [ ] **V2.0+**：Linux / macOS 跨平台适配及内嵌伪终端（`node-pty` + `xterm.js` 原生 Vim/Neovim 联动）
@@ -128,12 +137,13 @@ learningAssist/
 ├── src/
 │   ├── components/
 │   │   ├── editor/                  # Markdown & LaTeX CodeMirror 6 + Vim 编辑器与预览
+│   │   ├── planner/                 # 学习规划工作台（大纲树、看板、甘特图与诊断仪表盘）
 │   │   ├── viewer/                  # PDF.js 阅读器与 DOCX/PPTX Office 阅读器
 │   │   └── layout/                  # 浮岛工作台、设置中心、命令面板、侧栏与状态栏
 │   ├── stores/                      # Zustand 全局状态管理
 │   ├── styles/                      # 6 套配色主题与浮岛 CSS 样式
 │   ├── types/                       # 前后端共享 IPC 类型定义
-│   └── utils/                       # Markdown 与 LaTeX 轻量草稿渲染器
+│   └── utils/                       # Markdown/LaTeX 渲染器与学习进度偏差诊断引擎
 ├── scripts/                         # Electron 构建、开发启动与运行时冒烟测试脚本
 └── plan/                            # 规划文档与交互原型
 ```

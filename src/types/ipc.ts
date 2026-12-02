@@ -1,7 +1,11 @@
 export type ThemeId = 'sky' | 'paper' | 'sage' | 'obsidian' | 'forest' | 'indigo';
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';
-export type LeftSidebarTab = 'files' | 'search' | 'tags';
-export type RightSidebarTab = 'outline' | 'backlinks' | 'annotations';
+export type LeftSidebarTab = 'files' | 'planner' | 'search' | 'tags';
+export type RightSidebarTab = 'outline' | 'backlinks' | 'annotations' | 'progress';
+export type ProjectMetricMode = 'hours' | 'pages' | 'weight';
+export type PlanCurveMode = 'linear' | 'step';
+export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done';
+export type TaskPriority = 'low' | 'medium' | 'high';
 export type EditorViewMode = 'source' | 'split' | 'preview';
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
 export type TexCompilerPreference = 'auto' | 'latexmk' | 'xelatex' | 'tectonic' | 'pdflatex';
@@ -118,6 +122,163 @@ export interface RenameMoveResult {
   newRelPath: string;
   repairedFiles: string[];
   repairedCount: number;
+}
+
+export interface StudyProject {
+  id: string;
+  name: string;
+  description: string;
+  startDate: string;
+  endDate: string;
+  targetDailyHours: number;
+  metricMode: ProjectMetricMode;
+  planCurveMode: PlanCurveMode;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface StudyMilestone {
+  id: string;
+  projectId: string;
+  title: string;
+  dueDate: string;
+  sortOrder: number;
+  createdAt: number;
+}
+
+export interface StudyTask {
+  id: string;
+  projectId: string;
+  milestoneId: string | null;
+  title: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  startDate: string;
+  dueDate: string;
+  estimatedHours: number;
+  actualHours: number;
+  estimatedPages: number;
+  completedPages: number;
+  weight: number;
+  progress: number;
+  linkedFile: string | null;
+  linkedPageStart: number | null;
+  linkedPageEnd: number | null;
+  linkedNote: string | null;
+  reviewRule: string;
+  completedAt: string | null;
+  sortOrder: number;
+  createdAt: number;
+}
+
+export interface StudySession {
+  id: string;
+  projectId: string;
+  taskId: string | null;
+  startedAt: string;
+  durationMinutes: number;
+  source: 'pomodoro' | 'stopwatch' | 'manual';
+}
+
+export interface PlannerSnapshot {
+  projects: StudyProject[];
+  milestones: StudyMilestone[];
+  tasks: StudyTask[];
+  sessions: StudySession[];
+}
+
+export interface CreateProjectInput {
+  name: string;
+  description?: string;
+  startDate: string;
+  endDate: string;
+  targetDailyHours?: number;
+  metricMode?: ProjectMetricMode;
+  planCurveMode?: PlanCurveMode;
+}
+
+export interface UpdateProjectInput {
+  id: string;
+  name?: string;
+  description?: string;
+  startDate?: string;
+  endDate?: string;
+  targetDailyHours?: number;
+  metricMode?: ProjectMetricMode;
+  planCurveMode?: PlanCurveMode;
+}
+
+export interface CreateMilestoneInput {
+  projectId: string;
+  title: string;
+  dueDate: string;
+  sortOrder?: number;
+}
+
+export interface UpdateMilestoneInput {
+  id: string;
+  title?: string;
+  dueDate?: string;
+  sortOrder?: number;
+}
+
+export interface CreateTaskInput {
+  projectId: string;
+  milestoneId?: string | null;
+  title: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  startDate: string;
+  dueDate: string;
+  estimatedHours?: number;
+  actualHours?: number;
+  estimatedPages?: number;
+  completedPages?: number;
+  weight?: number;
+  progress?: number;
+  linkedFile?: string | null;
+  linkedPageStart?: number | null;
+  linkedPageEnd?: number | null;
+  linkedNote?: string | null;
+  reviewRule?: string;
+  sortOrder?: number;
+}
+
+export interface UpdateTaskInput {
+  id: string;
+  milestoneId?: string | null;
+  title?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  startDate?: string;
+  dueDate?: string;
+  estimatedHours?: number;
+  actualHours?: number;
+  estimatedPages?: number;
+  completedPages?: number;
+  weight?: number;
+  progress?: number;
+  linkedFile?: string | null;
+  linkedPageStart?: number | null;
+  linkedPageEnd?: number | null;
+  linkedNote?: string | null;
+  reviewRule?: string;
+  completedAt?: string | null;
+  sortOrder?: number;
+}
+
+export interface TaskDatePatch {
+  id: string;
+  startDate: string;
+  dueDate: string;
+}
+
+export interface LogSessionInput {
+  projectId: string;
+  taskId?: string | null;
+  durationMinutes: number;
+  source?: 'pomodoro' | 'stopwatch' | 'manual';
+  startedAt?: string;
 }
 
 export interface FileNode {
@@ -275,6 +436,21 @@ export interface LearningAssistAPI {
     parseOffice: (relPath: string) => Promise<OfficeFallbackData>;
     convertOfficeToPdf: (relPath: string) => Promise<OfficeConvertResult>;
     readCacheBinary: (cacheRelPath: string) => Promise<Uint8Array>;
+  };
+  planner: {
+    getSnapshot: () => Promise<PlannerSnapshot>;
+    createProject: (input: CreateProjectInput) => Promise<StudyProject>;
+    updateProject: (input: UpdateProjectInput) => Promise<StudyProject>;
+    deleteProject: (id: string) => Promise<void>;
+    createMilestone: (input: CreateMilestoneInput) => Promise<StudyMilestone>;
+    updateMilestone: (input: UpdateMilestoneInput) => Promise<StudyMilestone>;
+    deleteMilestone: (id: string) => Promise<void>;
+    createTask: (input: CreateTaskInput) => Promise<StudyTask>;
+    updateTask: (input: UpdateTaskInput) => Promise<StudyTask>;
+    deleteTask: (id: string) => Promise<void>;
+    batchCreateTasks: (inputs: CreateTaskInput[]) => Promise<StudyTask[]>;
+    batchUpdateTaskDates: (patches: TaskDatePatch[]) => Promise<void>;
+    logSession: (input: LogSessionInput) => Promise<StudySession>;
   };
 }
 

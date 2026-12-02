@@ -46,6 +46,11 @@ import {
   synctexForward,
   synctexInverse
 } from ${JSON.stringify(path.resolve('electron/services/toolchainService.ts'))};
+import {
+  buildOverdueReschedulePatches,
+  buildVelocityRebalancePatches,
+  calculateProjectProgress
+} from ${JSON.stringify(path.resolve('src/utils/progressEngine.ts'))};
 
 async function run() {
   const vault = ${JSON.stringify(vaultDir)};
@@ -207,6 +212,116 @@ async function run() {
     assert.equal(lo2.cached, true, 'Second conversion hits cache');
     officeConverted = true;
   }
+
+  // 12. Verify Phase 3 Planner SQLite CRUD, focus session logging & progress diagnostics engine
+  const fixedToday = '2026-06-15';
+  db.seedSampleProjectIfEmpty(fixedToday);
+  const seededSnap = db.getPlannerSnapshot();
+  assert.equal(seededSnap.projects.length, 1, 'Sample planner project seeded');
+  assert.ok(seededSnap.milestones.length >= 3, 'Sample milestones seeded');
+  assert.ok(seededSnap.tasks.length >= 4, 'Sample tasks seeded');
+
+  const proj = db.createProject({
+    name: '数学分析专项测试',
+    startDate: '2026-06-01',
+    endDate: '2026-06-30',
+    targetDailyHours: 2.0,
+    metricMode: 'hours',
+    planCurveMode: 'linear'
+  });
+  const ms = db.createMilestone({
+    projectId: proj.id,
+    title: '第一阶段',
+    dueDate: '2026-06-20',
+    sortOrder: 1
+  });
+  const createdBatch = db.batchCreateTasks([
+    {
+      projectId: proj.id,
+      milestoneId: ms.id,
+      title: '第1章 实数完备性',
+      status: 'done',
+      priority: 'high',
+      startDate: '2026-06-01',
+      dueDate: '2026-06-05',
+      estimatedHours: 4,
+      actualHours: 4,
+      estimatedPages: 20,
+      completedPages: 20,
+      weight: 2,
+      progress: 100,
+      sortOrder: 1
+    },
+    {
+      projectId: proj.id,
+      milestoneId: ms.id,
+      title: '第2章 极限与连续（逾期）',
+      status: 'in_progress',
+      priority: 'high',
+      startDate: '2026-06-06',
+      dueDate: '2026-06-12',
+      estimatedHours: 6,
+      actualHours: 2,
+      estimatedPages: 30,
+      completedPages: 15,
+      weight: 4,
+      progress: 50,
+      sortOrder: 2
+    }
+  ]);
+  assert.equal(createdBatch.length, 2, 'Batch created 2 planner tasks');
+
+  db.logStudySession({
+    projectId: proj.id,
+    taskId: createdBatch[1].id,
+    startedAt: '2026-06-15T09:00:00.000Z',
+    durationMinutes: 60,
+    source: 'pomodoro'
+  });
+  const afterSessionSnap = db.getPlannerSnapshot();
+  const updatedTask2 = afterSessionSnap.tasks.find((t) => t.id === createdBatch[1].id)!;
+  assert.equal(updatedTask2.actualHours, 3, 'logStudySession atomically incremented task actualHours');
+
+  const projTasks = afterSessionSnap.tasks.filter((t) => t.projectId === proj.id);
+  const projMs = afterSessionSnap.milestones.filter((m) => m.projectId === proj.id);
+  const projSess = afterSessionSnap.sessions.filter((s) => s.projectId === proj.id);
+
+  const reportHoursLinear = calculateProjectProgress(proj, projMs, projTasks, projSess, fixedToday);
+  assert.equal(reportHoursLinear.planPct, 100, 'Both tasks due <= todayStr under linear plan');
+  assert.equal(reportHoursLinear.actualPct, 70, 'Weighted actualPct is (4*1 + 6*0.5)/10 = 70%');
+  assert.equal(reportHoursLinear.deltaPct, -30, 'DeltaPct is -30%');
+  assert.equal(reportHoursLinear.grade, 'danger', 'Delta <= -15% triggers danger grade');
+  assert.ok(reportHoursLinear.series.length >= 2, 'Burnup/burndown series generated');
+
+  const reportPages = calculateProjectProgress({ ...proj, metricMode: 'pages' }, projMs, projTasks, projSess, fixedToday);
+  assert.equal(reportPages.metricMode, 'pages');
+  assert.equal(reportPages.actualPct, 70, 'Pages mode actualPct matches (20+15)/50 = 70%');
+
+  const reportWeightStep = calculateProjectProgress(
+    { ...proj, metricMode: 'weight', planCurveMode: 'step' },
+    projMs,
+    projTasks,
+    projSess,
+    fixedToday
+  );
+  assert.equal(reportWeightStep.metricMode, 'weight');
+  assert.equal(reportWeightStep.planCurveMode, 'step');
+
+  const overduePatches = buildOverdueReschedulePatches(projTasks, fixedToday, 2.0);
+  assert.equal(overduePatches.length, 1, 'Only undone overdue task generates reschedule patch');
+  assert.equal(overduePatches[0].startDate, fixedToday);
+  db.batchUpdateTaskDates(overduePatches);
+
+  const velocityPatches = buildVelocityRebalancePatches(projTasks, fixedToday, 1.5, 1.0);
+  assert.equal(velocityPatches.length, 1);
+  db.batchUpdateTaskDates(velocityPatches);
+
+  const afterResched = db.getPlannerSnapshot().tasks.find((t) => t.id === createdBatch[1].id)!;
+  assert.ok(afterResched.startDate >= fixedToday, 'Task rescheduled to start >= todayStr');
+
+  db.deleteProject(proj.id);
+  const afterDeleteSnap = db.getPlannerSnapshot();
+  assert.equal(afterDeleteSnap.tasks.filter((t) => t.projectId === proj.id).length, 0, 'CASCADE delete cleaned up project tasks');
 
   db.close();
   fs.writeFileSync(${JSON.stringify(resultJson)}, JSON.stringify({ ok: true, count, texCompiled, officeConverted }));

@@ -1,7 +1,22 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookMarked, Link2, ListTree, Quote, Trash2 } from 'lucide-react';
-import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
-import type { BacklinkItem } from '../../types/ipc';
+import {
+  BarChart3,
+  BookMarked,
+  CalendarCheck,
+  Clock,
+  Link2,
+  ListTree,
+  Play,
+  Quote,
+  Trash2
+} from 'lucide-react';
+import { PLANNER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
+import type { BacklinkItem, RightSidebarTab } from '../../types/ipc';
+import {
+  calculateProjectProgress,
+  getTodayStr,
+  type ProgressHealthGrade
+} from '../../utils/progressEngine';
 
 interface HeadingItem {
   level: number;
@@ -36,10 +51,14 @@ export const RightSidebar: React.FC = () => {
     panes,
     liveNoteContents,
     annotationsByPdf,
+    plannerSnapshot,
+    activeProjectId,
     setRightTab,
     toggleRightCollapsed,
     jumpToLine,
     openFile,
+    openPlanner,
+    openTaskWorkspace,
     insertQuoteIntoNote,
     deletePdfAnnotation,
     loadAnnotationsForPdf
@@ -50,8 +69,12 @@ export const RightSidebar: React.FC = () => {
 
   // Pick note for outline/backlinks (prefer active pane if note, else other pane)
   const noteFile =
-    (activeFile && !activeFile.toLowerCase().endsWith('.pdf') ? activeFile : null) ??
-    (otherFile && !otherFile.toLowerCase().endsWith('.pdf') ? otherFile : null);
+    (activeFile && activeFile !== PLANNER_TAB_ID && !activeFile.toLowerCase().endsWith('.pdf')
+      ? activeFile
+      : null) ??
+    (otherFile && otherFile !== PLANNER_TAB_ID && !otherFile.toLowerCase().endsWith('.pdf')
+      ? otherFile
+      : null);
 
   // Pick PDF for annotations panel
   const pdfFile =
@@ -80,7 +103,45 @@ export const RightSidebar: React.FC = () => {
 
   const annotations = pdfFile ? annotationsByPdf[pdfFile] ?? [] : [];
 
-  const tabBtn = (tab: 'outline' | 'backlinks' | 'annotations', label: string) => {
+  const activeProject = useMemo(
+    () =>
+      plannerSnapshot.projects.find((p) => p.id === activeProjectId) ??
+      plannerSnapshot.projects[0] ??
+      null,
+    [plannerSnapshot.projects, activeProjectId]
+  );
+
+  const projectReport = useMemo(() => {
+    if (!activeProject) return null;
+    const ms = plannerSnapshot.milestones.filter((m) => m.projectId === activeProject.id);
+    const ts = plannerSnapshot.tasks.filter((t) => t.projectId === activeProject.id);
+    const ss = plannerSnapshot.sessions.filter((s) => s.projectId === activeProject.id);
+    return calculateProjectProgress(activeProject, ms, ts, ss);
+  }, [activeProject, plannerSnapshot]);
+
+  const todayStr = getTodayStr();
+
+  const progressTasks = useMemo(() => {
+    if (!activeProject) return [];
+    return plannerSnapshot.tasks
+      .filter((t) => t.projectId === activeProject.id && t.status !== 'done')
+      .sort((a, b) => {
+        const aOverdue = a.dueDate && a.dueDate < todayStr ? 0 : 1;
+        const bOverdue = b.dueDate && b.dueDate < todayStr ? 0 : 1;
+        if (aOverdue !== bOverdue) return aOverdue - bOverdue;
+        return (a.dueDate || '9999-12-31').localeCompare(b.dueDate || '9999-12-31');
+      })
+      .slice(0, 6);
+  }, [activeProject, plannerSnapshot.tasks, todayStr]);
+
+  const healthMeta: Record<ProgressHealthGrade, { label: string; color: string; bg: string }> = {
+    ahead: { label: '进度超前', color: 'var(--green)', bg: 'var(--green-soft)' },
+    normal: { label: '按计划推进', color: 'var(--accent)', bg: 'var(--accent-soft)' },
+    behind: { label: '轻度滞后', color: 'var(--amber)', bg: 'var(--amber-soft)' },
+    danger: { label: '风险预警', color: '#dc2626', bg: 'rgba(220,38,38,0.12)' }
+  };
+
+  const tabBtn = (tab: RightSidebarTab, label: string) => {
     const active = rightTab === tab;
     return (
       <button
@@ -110,7 +171,8 @@ export const RightSidebar: React.FC = () => {
         <div className="flex items-center gap-1">
           {tabBtn('outline', '大纲')}
           {tabBtn('backlinks', '双链')}
-          {tabBtn('annotations', 'PDF批注')}
+          {tabBtn('annotations', '批注')}
+          {tabBtn('progress', '进度')}
         </div>
 
         <button
@@ -262,6 +324,146 @@ export const RightSidebar: React.FC = () => {
                 </div>
                 );
               })
+            )}
+          </div>
+        )}
+
+        {rightTab === 'progress' && (
+          <div className="flex flex-col gap-3">
+            <div
+              className="flex items-center justify-between text-[11px] font-semibold"
+              style={{ color: 'var(--text-soft)' }}
+            >
+              <span className="flex items-center gap-1.5 truncate">
+                <BarChart3 size={13} />
+                <span className="truncate">{activeProject ? activeProject.name : '暂无学习项目'}</span>
+              </span>
+              {projectReport && (
+                <span
+                  className="px-1.5 py-0.5 rounded text-[10px] font-semibold shrink-0"
+                  style={{
+                    background: healthMeta[projectReport.grade].bg,
+                    color: healthMeta[projectReport.grade].color
+                  }}
+                >
+                  {healthMeta[projectReport.grade].label}
+                </span>
+              )}
+            </div>
+
+            {!activeProject || !projectReport ? (
+              <div className="text-[12px] py-4 text-center flex flex-col items-center gap-2" style={{ color: 'var(--text-soft)' }}>
+                <span>尚未创建学习项目或正在等待打开工作区</span>
+                <button
+                  onClick={() => openPlanner(undefined, 'tree')}
+                  className="px-2.5 py-1 rounded-[7px] text-[11.5px] font-semibold cursor-pointer border-none text-white"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  打开学习规划新建项目
+                </button>
+              </div>
+            ) : (
+              <>
+                <div
+                  className="p-2.5 rounded-[10px] flex flex-col gap-2"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span style={{ color: 'var(--text-muted)' }}>实际 vs 计划</span>
+                    <span className="font-mono font-semibold" style={{ color: 'var(--text)' }}>
+                      {projectReport.actualPct.toFixed(1)}% / {projectReport.planPct.toFixed(1)}%
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 rounded-full overflow-hidden relative"
+                    style={{ background: 'var(--border)' }}
+                  >
+                    <div
+                      className="h-full rounded-full"
+                      style={{
+                        width: `${Math.min(100, projectReport.actualPct)}%`,
+                        background: healthMeta[projectReport.grade].color
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                    <span>
+                      偏差 ΔP:{' '}
+                      <strong
+                        style={{
+                          color:
+                            projectReport.deltaPct >= 0 ? 'var(--green)' : healthMeta[projectReport.grade].color
+                        }}
+                      >
+                        {projectReport.deltaPct >= 0 ? '+' : ''}
+                        {projectReport.deltaPct.toFixed(1)}%
+                      </strong>
+                    </span>
+                    <span className="flex items-center gap-1">
+                      <Clock size={11} />
+                      ETA: {projectReport.etaDate}
+                    </span>
+                  </div>
+                  <div className="text-[11px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                    {projectReport.diagnosisSummary}
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5">
+                  <div className="text-[11px] font-semibold" style={{ color: 'var(--text-soft)' }}>
+                    优先推进任务 ({progressTasks.length})
+                  </div>
+                  {progressTasks.length === 0 ? (
+                    <div className="text-[11.5px] py-2" style={{ color: 'var(--text-soft)' }}>
+                      所有任务已完成 🎉
+                    </div>
+                  ) : (
+                    progressTasks.map((t) => {
+                      const overdue = Boolean(t.dueDate && t.dueDate < todayStr);
+                      return (
+                        <div
+                          key={t.id}
+                          className="p-2 rounded-[8px] flex items-center justify-between gap-2"
+                          style={{
+                            background: 'var(--surface-alt)',
+                            border: `1px solid ${overdue ? 'rgba(220,38,38,0.4)' : 'var(--border)'}`
+                          }}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="text-[12px] font-medium truncate" style={{ color: 'var(--text)' }}>
+                              {t.title}
+                            </div>
+                            <div
+                              className="text-[10.5px]"
+                              style={{ color: overdue ? '#dc2626' : 'var(--text-soft)' }}
+                            >
+                              {overdue ? `已逾期 (${t.dueDate})` : t.dueDate ? `截止 ${t.dueDate}` : '待排期'} ·{' '}
+                              {Math.round(t.progress)}%
+                            </div>
+                          </div>
+                          <button
+                            onClick={() => openTaskWorkspace(t)}
+                            title="联动打开任务课件与笔记"
+                            className="grid place-items-center w-[24px] h-[24px] rounded-[6px] cursor-pointer shrink-0 border-none"
+                            style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                          >
+                            <Play size={11} />
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <button
+                  onClick={() => openPlanner(undefined, 'dashboard')}
+                  className="flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[8px] text-[12px] font-semibold cursor-pointer border-none text-white"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  <CalendarCheck size={13} />
+                  <span>在主工作区打开完整仪表盘</span>
+                </button>
+              </>
             )}
           </div>
         )}

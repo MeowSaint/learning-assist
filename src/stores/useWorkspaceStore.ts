@@ -3,20 +3,44 @@ import type {
   AppInfo,
   AppSettings,
   AppSettingsPatch,
+  CreateMilestoneInput,
+  CreateProjectInput,
+  CreateTaskInput,
   DensityMode,
   EditorViewMode,
   FileNode,
   LeftSidebarTab,
+  LogSessionInput,
   OpenPaneState,
   PdfAnnotation,
+  PlannerSnapshot,
   RightSidebarTab,
+  StudyTask,
   ThemeId,
+  UpdateMilestoneInput,
+  UpdateProjectInput,
+  UpdateTaskInput,
   WorkspaceOpenResult,
   WorkspacePrefs
 } from '../types/ipc';
 import { applyAppAppearance } from '../styles/themes';
+import {
+  buildOverdueReschedulePatches,
+  buildVelocityRebalancePatches,
+  calculateProjectProgress,
+  getTodayStr
+} from '../utils/progressEngine';
 
+export const PLANNER_TAB_ID = '__planner__';
 export type PaneId = 'left' | 'right';
+export type PlannerSubView = 'tree' | 'kanban' | 'gantt' | 'dashboard';
+
+const EMPTY_PLANNER_SNAPSHOT: PlannerSnapshot = {
+  projects: [],
+  milestones: [],
+  tasks: [],
+  sessions: []
+};
 
 export interface NoteInsertRequest {
   id: number;
@@ -148,9 +172,18 @@ export interface WorkspaceStoreState {
   pendingNoteInsert: NoteInsertRequest | null;
   pendingJumpLine: JumpLineRequest | null;
 
-  // Pomodoro
+  // Pomodoro & Focus Timer
   pomoRunning: boolean;
   pomoSec: number;
+  pomoElapsedSec: number;
+  timerMode: 'pomodoro' | 'stopwatch';
+  stopwatchSec: number;
+
+  // Planner
+  plannerSnapshot: PlannerSnapshot;
+  activeProjectId: string | null;
+  focusedTaskId: string | null;
+  plannerView: PlannerSubView;
 
   // Toast
   toastMessage: string | null;
@@ -206,9 +239,31 @@ export interface WorkspaceStoreState {
   addPdfAnnotation: (pdfRelPath: string, item: Omit<PdfAnnotation, 'id' | 'createdAt'>) => Promise<void>;
   deletePdfAnnotation: (pdfRelPath: string, id: string) => Promise<void>;
 
+  setTimerMode: (mode: 'pomodoro' | 'stopwatch') => void;
   togglePomodoro: () => void;
   resetPomodoro: () => void;
   tickPomodoro: () => void;
+  commitFocusSession: () => Promise<void>;
+
+  loadPlanner: () => Promise<void>;
+  setActiveProjectId: (id: string | null) => void;
+  setFocusedTaskId: (id: string | null) => void;
+  setPlannerView: (view: PlannerSubView) => void;
+  openPlanner: (pane?: PaneId, view?: PlannerSubView) => void;
+  openTaskWorkspace: (task: StudyTask) => void;
+  createProject: (input: CreateProjectInput) => Promise<void>;
+  updateProject: (input: UpdateProjectInput) => Promise<void>;
+  deleteProject: (id: string) => Promise<void>;
+  createMilestone: (input: CreateMilestoneInput) => Promise<void>;
+  updateMilestone: (input: UpdateMilestoneInput) => Promise<void>;
+  deleteMilestone: (id: string) => Promise<void>;
+  createTask: (input: CreateTaskInput) => Promise<void>;
+  updateTask: (input: UpdateTaskInput) => Promise<void>;
+  deleteTask: (id: string) => Promise<void>;
+  batchCreateTasks: (inputs: CreateTaskInput[]) => Promise<void>;
+  rescheduleOverdue: (projectId: string) => Promise<void>;
+  rebalanceByVelocity: (projectId: string) => Promise<void>;
+  logStudySession: (input: LogSessionInput) => Promise<void>;
 
   showToast: (msg: string) => void;
   persistPrefsSoon: () => void;
@@ -220,16 +275,21 @@ function hydrateResult(
   settings: AppSettings
 ) {
   const existingSet = new Set(flattenFiles(res.tree));
-  const filterExisting = (tabs: string[]) => tabs.filter((t) => existingSet.has(t));
+  const filterExisting = (tabs: string[]) =>
+    tabs.filter((t) => t === PLANNER_TAB_ID || existingSet.has(t));
 
   const leftTabs = filterExisting(res.prefs.panes?.left?.tabs ?? []);
   const rightTabs = filterExisting(res.prefs.panes?.right?.tabs ?? []);
 
   let leftActive = res.prefs.panes?.left?.activeTab ?? null;
-  if (leftActive && !existingSet.has(leftActive)) leftActive = leftTabs[0] ?? null;
+  if (leftActive && leftActive !== PLANNER_TAB_ID && !existingSet.has(leftActive)) {
+    leftActive = leftTabs[0] ?? null;
+  }
 
   let rightActive = res.prefs.panes?.right?.activeTab ?? null;
-  if (rightActive && !existingSet.has(rightActive)) rightActive = rightTabs[0] ?? null;
+  if (rightActive && rightActive !== PLANNER_TAB_ID && !existingSet.has(rightActive)) {
+    rightActive = rightTabs[0] ?? null;
+  }
 
   if (leftTabs.length === 0 && rightTabs.length === 0) {
     const firstMd = Array.from(existingSet).find((p) => p.endsWith('.md')) ?? Array.from(existingSet)[0];
@@ -314,6 +374,14 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
 
   pomoRunning: false,
   pomoSec: 25 * 60,
+  pomoElapsedSec: 0,
+  timerMode: 'pomodoro',
+  stopwatchSec: 0,
+
+  plannerSnapshot: EMPTY_PLANNER_SNAPSHOT,
+  activeProjectId: null,
+  focusedTaskId: null,
+  plannerView: 'tree',
   toastMessage: null,
 
   initApp: async () => {
@@ -359,6 +427,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       hydrateResult(set, res, get().settings);
       const info = await window.learningAssist.workspace.getAppInfo();
       set({ appInfo: info });
+      await get().loadPlanner();
       get().showToast(`已打开工作区：${res.rootPath}`);
     } finally {
       set({ loadingWorkspace: false });
@@ -398,7 +467,11 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       annotationsByPdf: {},
       pendingNoteInsert: null,
       pendingJumpLine: null,
-      zenMode: false
+      zenMode: false,
+      plannerSnapshot: EMPTY_PLANNER_SNAPSHOT,
+      activeProjectId: null,
+      focusedTaskId: null,
+      pomoRunning: false
     });
     get().showToast('已返回初始欢迎页');
   },
@@ -411,6 +484,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         hydrateResult(set, res, get().settings);
         const info = await window.learningAssist.workspace.getAppInfo();
         set({ appInfo: info });
+        await get().loadPlanner();
         get().showToast('已生成并打开示例学习工作区！');
       }
     } finally {
@@ -769,27 +843,297 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     }));
   },
 
+  setTimerMode: (mode) => {
+    const mins = get().settings.reader.pomodoroMinutes;
+    set({
+      timerMode: mode,
+      pomoRunning: false,
+      pomoSec: mins * 60,
+      pomoElapsedSec: 0,
+      stopwatchSec: 0
+    });
+  },
+
   togglePomodoro: () => {
     const running = !get().pomoRunning;
     set({ pomoRunning: running });
-    get().showToast(running ? '专注番茄钟已开始' : '番茄钟已暂停');
+    get().showToast(
+      running
+        ? get().timerMode === 'pomodoro'
+          ? '专注番茄钟已开始'
+          : '正向专注计时已开始'
+        : '专注计时已暂停'
+    );
   },
 
   resetPomodoro: () => {
     const mins = get().settings.reader.pomodoroMinutes;
-    set({ pomoRunning: false, pomoSec: mins * 60 });
+    set({ pomoRunning: false, pomoSec: mins * 60, pomoElapsedSec: 0, stopwatchSec: 0 });
   },
 
   tickPomodoro: () => {
-    const { pomoRunning, pomoSec, settings } = get();
+    const { pomoRunning, pomoSec, pomoElapsedSec, stopwatchSec, timerMode, settings } = get();
     if (!pomoRunning) return;
+    if (timerMode === 'stopwatch') {
+      set({ stopwatchSec: stopwatchSec + 1 });
+      return;
+    }
     const mins = settings.reader.pomodoroMinutes;
     if (pomoSec <= 1) {
-      set({ pomoRunning: false, pomoSec: mins * 60 });
-      get().showToast(`本次 ${mins} 分钟专注番茄钟已完成！`);
+      set({ pomoRunning: false, pomoSec: mins * 60, pomoElapsedSec: 0 });
+      const { activeProjectId, focusedTaskId } = get();
+      if (activeProjectId) {
+        void get()
+          .logStudySession({
+            projectId: activeProjectId,
+            taskId: focusedTaskId,
+            durationMinutes: mins,
+            source: 'pomodoro'
+          })
+          .then(() => {
+            get().showToast(`已完成 ${mins} 分钟专注，已自动累计至当前项目实际学时！`);
+          });
+      } else {
+        get().showToast(`本次 ${mins} 分钟专注番茄钟已完成！`);
+      }
     } else {
-      set({ pomoSec: pomoSec - 1 });
+      set({ pomoSec: pomoSec - 1, pomoElapsedSec: pomoElapsedSec + 1 });
     }
+  },
+
+  commitFocusSession: async () => {
+    const s = get();
+    const elapsedSec = s.timerMode === 'stopwatch' ? s.stopwatchSec : s.pomoElapsedSec;
+    const mins = Math.max(1, Math.round(elapsedSec / 60));
+    if (elapsedSec < 10) {
+      s.showToast('当前计时不足 10 秒，暂不记录');
+      return;
+    }
+    if (!s.activeProjectId) {
+      s.showToast('请先在学习规划中创建或选择一个项目');
+      return;
+    }
+    await s.logStudySession({
+      projectId: s.activeProjectId,
+      taskId: s.focusedTaskId,
+      durationMinutes: mins,
+      source: s.timerMode
+    });
+    const resetMins = s.settings.reader.pomodoroMinutes;
+    set({ pomoRunning: false, pomoSec: resetMins * 60, pomoElapsedSec: 0, stopwatchSec: 0 });
+    s.showToast(`已记录 ${mins} 分钟专注学时至当前项目${s.focusedTaskId ? '（含绑定任务）' : ''}`);
+  },
+
+  loadPlanner: async () => {
+    const snap = await window.learningAssist.planner.getSnapshot();
+    const curProj = get().activeProjectId;
+    const nextProj =
+      curProj && snap.projects.some((p) => p.id === curProj)
+        ? curProj
+        : snap.projects[0]?.id ?? null;
+    const curTask = get().focusedTaskId;
+    const nextTask =
+      curTask && snap.tasks.some((t) => t.id === curTask)
+        ? curTask
+        : snap.tasks.find((t) => t.projectId === nextProj && t.status !== 'done')?.id ?? null;
+    set({
+      plannerSnapshot: snap,
+      activeProjectId: nextProj,
+      focusedTaskId: nextTask
+    });
+  },
+
+  setActiveProjectId: (id) => {
+    const snap = get().plannerSnapshot;
+    const firstPending =
+      snap.tasks.find((t) => t.projectId === id && t.status !== 'done')?.id ?? null;
+    set({ activeProjectId: id, focusedTaskId: firstPending });
+  },
+
+  setFocusedTaskId: (id) => set({ focusedTaskId: id }),
+
+  setPlannerView: (view) => set({ plannerView: view }),
+
+  openPlanner: (pane, view) => {
+    const state = get();
+    if (view) set({ plannerView: view });
+    if (state.panes.left.tabs.includes(PLANNER_TAB_ID)) {
+      set({
+        activePane: 'left',
+        panes: { ...state.panes, left: { ...state.panes.left, activeTab: PLANNER_TAB_ID } }
+      });
+      state.persistPrefsSoon();
+      return;
+    }
+    if (state.splitEnabled && state.panes.right.tabs.includes(PLANNER_TAB_ID)) {
+      set({
+        activePane: 'right',
+        panes: { ...state.panes, right: { ...state.panes.right, activeTab: PLANNER_TAB_ID } }
+      });
+      state.persistPrefsSoon();
+      return;
+    }
+    const targetPane = pane ?? state.activePane;
+    const cur = state.panes[targetPane];
+    const nextTabs = cur.tabs.includes(PLANNER_TAB_ID) ? cur.tabs : [...cur.tabs, PLANNER_TAB_ID];
+    set({
+      splitEnabled: targetPane === 'right' ? true : state.splitEnabled,
+      activePane: targetPane,
+      panes: {
+        ...state.panes,
+        [targetPane]: { tabs: nextTabs, activeTab: PLANNER_TAB_ID }
+      }
+    });
+    state.persistPrefsSoon();
+  },
+
+  openTaskWorkspace: (task) => {
+    const state = get();
+    set({ activeProjectId: task.projectId, focusedTaskId: task.id });
+    if (task.linkedFile && task.linkedNote && task.linkedFile !== task.linkedNote) {
+      const leftCur = state.panes.left;
+      const rightCur = state.panes.right;
+      const leftTabs = leftCur.tabs.includes(task.linkedFile)
+        ? leftCur.tabs
+        : [...leftCur.tabs, task.linkedFile];
+      const rightTabs = rightCur.tabs.includes(task.linkedNote)
+        ? rightCur.tabs
+        : [...rightCur.tabs, task.linkedNote];
+      const nextPdfPages = { ...state.pdfTargetPages };
+      if (task.linkedPageStart && task.linkedFile.toLowerCase().endsWith('.pdf')) {
+        nextPdfPages[task.linkedFile] = { page: task.linkedPageStart, seq: ++seqCounter };
+      }
+      set({
+        splitEnabled: true,
+        activePane: 'left',
+        panes: {
+          left: { tabs: leftTabs, activeTab: task.linkedFile },
+          right: { tabs: rightTabs, activeTab: task.linkedNote }
+        },
+        pdfTargetPages: nextPdfPages
+      });
+      if (task.linkedFile.toLowerCase().endsWith('.pdf')) {
+        void state.loadAnnotationsForPdf(task.linkedFile);
+      }
+      state.persistPrefsSoon();
+      state.showToast(`已开启任务工作台：${task.title}`);
+      return;
+    }
+
+    const single = task.linkedFile ?? task.linkedNote;
+    if (single) {
+      state.openFile(single, { page: task.linkedPageStart ?? undefined });
+      state.showToast(`已定位任务资源：${task.title}`);
+    } else {
+      state.showToast(`已设为当前专注任务：${task.title}`);
+    }
+  },
+
+  createProject: async (input) => {
+    const created = await window.learningAssist.planner.createProject(input);
+    await get().loadPlanner();
+    set({ activeProjectId: created.id });
+    get().showToast(`已创建学习项目：${created.name}`);
+  },
+
+  updateProject: async (input) => {
+    await window.learningAssist.planner.updateProject(input);
+    await get().loadPlanner();
+  },
+
+  deleteProject: async (id) => {
+    await window.learningAssist.planner.deleteProject(id);
+    await get().loadPlanner();
+    get().showToast('已删除学习项目');
+  },
+
+  createMilestone: async (input) => {
+    await window.learningAssist.planner.createMilestone(input);
+    await get().loadPlanner();
+  },
+
+  updateMilestone: async (input) => {
+    await window.learningAssist.planner.updateMilestone(input);
+    await get().loadPlanner();
+  },
+
+  deleteMilestone: async (id) => {
+    await window.learningAssist.planner.deleteMilestone(id);
+    await get().loadPlanner();
+  },
+
+  createTask: async (input) => {
+    await window.learningAssist.planner.createTask(input);
+    await get().loadPlanner();
+  },
+
+  updateTask: async (input) => {
+    await window.learningAssist.planner.updateTask(input);
+    await get().loadPlanner();
+  },
+
+  deleteTask: async (id) => {
+    await window.learningAssist.planner.deleteTask(id);
+    await get().loadPlanner();
+  },
+
+  batchCreateTasks: async (inputs) => {
+    await window.learningAssist.planner.batchCreateTasks(inputs);
+    await get().loadPlanner();
+    get().showToast(`已批量生成 ${inputs.length} 个学习任务`);
+  },
+
+  rescheduleOverdue: async (projectId) => {
+    const snap = get().plannerSnapshot;
+    const proj = snap.projects.find((p) => p.id === projectId);
+    const projTasks = snap.tasks.filter((t) => t.projectId === projectId);
+    const patches = buildOverdueReschedulePatches(
+      projTasks,
+      getTodayStr(),
+      proj?.targetDailyHours ?? 2
+    );
+    if (patches.length === 0) {
+      get().showToast('当前没有逾期未完成任务，无需顺延');
+      return;
+    }
+    await window.learningAssist.planner.batchUpdateTaskDates(patches);
+    await get().loadPlanner();
+    get().showToast(`已将 ${patches.length} 个逾期任务顺延重排至今日起`);
+  },
+
+  rebalanceByVelocity: async (projectId) => {
+    const snap = get().plannerSnapshot;
+    const proj = snap.projects.find((p) => p.id === projectId);
+    if (!proj) return;
+    const projTasks = snap.tasks.filter((t) => t.projectId === projectId);
+    const report = calculateProjectProgress(proj, snap.milestones, projTasks, snap.sessions);
+    const velocity =
+      report.recentDailyHours > 0 ? report.recentDailyHours : proj.targetDailyHours;
+    const patches = buildVelocityRebalancePatches(
+      projTasks,
+      getTodayStr(),
+      velocity,
+      report.estimationRatio
+    );
+    if (patches.length === 0) {
+      get().showToast('当前无待办任务需要重排');
+      return;
+    }
+    await window.learningAssist.planner.batchUpdateTaskDates(patches);
+    const latestDue = patches.reduce(
+      (max, p) => (p.dueDate > max ? p.dueDate : max),
+      proj.endDate
+    );
+    if (latestDue !== proj.endDate) {
+      await window.learningAssist.planner.updateProject({ id: proj.id, endDate: latestDue });
+    }
+    await get().loadPlanner();
+    get().showToast(`已按当前真实速率（${velocity.toFixed(1)}h/天）重算 ${patches.length} 个任务排期`);
+  },
+
+  logStudySession: async (input) => {
+    await window.learningAssist.planner.logSession(input);
+    await get().loadPlanner();
   },
 
   showToast: (msg) => {

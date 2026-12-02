@@ -1,8 +1,13 @@
 import React, { useRef } from 'react';
-import { FileText, Plus, X } from 'lucide-react';
-import { useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
+import { CalendarCheck, FileText, Plus, X } from 'lucide-react';
+import {
+  PLANNER_TAB_ID,
+  useWorkspaceStore,
+  type PaneId
+} from '../../stores/useWorkspaceStore';
 import { LatexEditorPane } from '../editor/LatexEditorPane';
 import { MarkdownEditorPane } from '../editor/MarkdownEditorPane';
+import { PlannerPane } from '../planner/PlannerPane';
 import { OfficeViewerPane } from '../viewer/OfficeViewerPane';
 import { PdfViewerPane } from '../viewer/PdfViewerPane';
 import { GapResizer } from './GapResizer';
@@ -63,13 +68,14 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
           ) : (
             pane.tabs.map((tabPath) => {
               const selected = tabPath === activeTab;
-              const fileName = tabPath.split('/').pop() ?? tabPath;
-              const dirty = Boolean(dirtyFiles[tabPath]);
+              const isPlanner = tabPath === PLANNER_TAB_ID;
+              const fileName = isPlanner ? '学习规划' : tabPath.split('/').pop() ?? tabPath;
+              const dirty = !isPlanner && Boolean(dirtyFiles[tabPath]);
               return (
                 <div
                   key={tabPath}
                   onClick={() => openFile(tabPath, { pane: paneId })}
-                  title={tabPath}
+                  title={isPlanner ? '学习计划、看板、甘特图与进度诊断' : tabPath}
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] text-[12px] cursor-pointer shrink-0 transition-colors"
                   style={{
                     background: selected ? 'var(--surface)' : 'transparent',
@@ -79,7 +85,11 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
                     boxShadow: selected ? '0 1px 3px rgba(0,0,0,0.06)' : 'none'
                   }}
                 >
-                  <FileText size={12} className="shrink-0" />
+                  {isPlanner ? (
+                    <CalendarCheck size={12} className="shrink-0" />
+                  ) : (
+                    <FileText size={12} className="shrink-0" />
+                  )}
                   <span className="max-w-[140px] truncate">
                     {fileName}
                     {dirty ? ' •' : ''}
@@ -121,6 +131,8 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
             从左侧文件树点击任意 `.md` / `.tex` / `.pdf` / `.docx` / `.pptx` 打开，或点击右上角 `+` 新建笔记
           </p>
         </div>
+      ) : activeTab === PLANNER_TAB_ID ? (
+        <PlannerPane paneId={paneId} />
       ) : activeTab.toLowerCase().endsWith('.pdf') ? (
         <PdfViewerPane paneId={paneId} relPath={activeTab} />
       ) : activeTab.toLowerCase().endsWith('.tex') ? (

@@ -6,7 +6,15 @@ import { pathToFileURL } from 'node:url';
 import type {
   AppInfo,
   AppSettingsPatch,
+  CreateMilestoneInput,
+  CreateProjectInput,
+  CreateTaskInput,
+  LogSessionInput,
   PdfAnnotation,
+  TaskDatePatch,
+  UpdateMilestoneInput,
+  UpdateProjectInput,
+  UpdateTaskInput,
   WorkspaceOpenResult,
   WorkspacePrefs
 } from '../src/types/ipc.js';
@@ -271,6 +279,7 @@ function registerIpcHandlers(): void {
     dbService.setFileTags('01_线性代数强化/resources/矩阵复习讲义.pptx', ['讲义', 'PPT']);
     dbService.setFileTags('01_线性代数强化/resources/线性代数习题要点.docx', ['习题']);
     dbService.setFileTags('01_线性代数强化/notes/快速入门指南.md', ['指南']);
+    dbService.seedSampleProjectIfEmpty();
     result.tagsByFile = dbService.getTagsMap();
     if (result.prefs.panes.left.tabs.length === 0 && result.prefs.panes.right.tabs.length === 0) {
       result.prefs.splitEnabled = true;
@@ -439,6 +448,34 @@ function registerIpcHandlers(): void {
   });
   ipcMain.handle('toolchain:readCacheBinary', (_e, cacheRelPath: string) =>
     readToolchainCacheBinary(requireWorkspaceRoot(), cacheRelPath)
+  );
+
+  ipcMain.handle('planner:getSnapshot', () => dbService.getPlannerSnapshot());
+  ipcMain.handle('planner:createProject', (_e, input: CreateProjectInput) =>
+    dbService.createProject(input)
+  );
+  ipcMain.handle('planner:updateProject', (_e, input: UpdateProjectInput) =>
+    dbService.updateProject(input)
+  );
+  ipcMain.handle('planner:deleteProject', (_e, id: string) => dbService.deleteProject(id));
+  ipcMain.handle('planner:createMilestone', (_e, input: CreateMilestoneInput) =>
+    dbService.createMilestone(input)
+  );
+  ipcMain.handle('planner:updateMilestone', (_e, input: UpdateMilestoneInput) =>
+    dbService.updateMilestone(input)
+  );
+  ipcMain.handle('planner:deleteMilestone', (_e, id: string) => dbService.deleteMilestone(id));
+  ipcMain.handle('planner:createTask', (_e, input: CreateTaskInput) => dbService.createTask(input));
+  ipcMain.handle('planner:updateTask', (_e, input: UpdateTaskInput) => dbService.updateTask(input));
+  ipcMain.handle('planner:deleteTask', (_e, id: string) => dbService.deleteTask(id));
+  ipcMain.handle('planner:batchCreateTasks', (_e, inputs: CreateTaskInput[]) =>
+    dbService.batchCreateTasks(inputs)
+  );
+  ipcMain.handle('planner:batchUpdateTaskDates', (_e, patches: TaskDatePatch[]) =>
+    dbService.batchUpdateTaskDates(patches)
+  );
+  ipcMain.handle('planner:logSession', (_e, input: LogSessionInput) =>
+    dbService.logStudySession(input)
   );
 }
 

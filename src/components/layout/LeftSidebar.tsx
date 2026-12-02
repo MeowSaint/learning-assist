@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  CalendarCheck,
+  Check,
   ChevronDown,
   ChevronRight,
   ExternalLink,
@@ -9,14 +11,16 @@ import {
   FolderOpen,
   FolderPlus,
   Pencil,
+  Play,
   RefreshCw,
   Search,
   Tag,
   Trash2,
   X
 } from 'lucide-react';
-import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
-import type { FileNode, SearchHit, TagInfo } from '../../types/ipc';
+import { PLANNER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
+import type { FileNode, LeftSidebarTab, SearchHit, TagInfo } from '../../types/ipc';
+import { calculateProjectProgress, type ProgressHealthGrade } from '../../utils/progressEngine';
 
 function flattenFiles(nodes: FileNode[]): FileNode[] {
   const out: FileNode[] = [];
@@ -58,9 +62,15 @@ export const LeftSidebar: React.FC = () => {
     leftSidebarWidth,
     activePane,
     panes,
+    plannerSnapshot,
+    activeProjectId,
     setLeftTab,
     toggleLeftCollapsed,
     openFile,
+    openPlanner,
+    openTaskWorkspace,
+    setActiveProjectId,
+    updateTask,
     refreshTree,
     renameOpenPaths,
     removeOpenPath,
@@ -100,7 +110,38 @@ export const LeftSidebar: React.FC = () => {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [taggedFiles, setTaggedFiles] = useState<string[]>([]);
 
-  const activeFile = panes[activePane].activeTab;
+  const rawActiveTab = panes[activePane].activeTab;
+  const activeFile = rawActiveTab === PLANNER_TAB_ID ? null : rawActiveTab;
+
+  const activeProject = useMemo(
+    () =>
+      plannerSnapshot.projects.find((p) => p.id === activeProjectId) ??
+      plannerSnapshot.projects[0] ??
+      null,
+    [plannerSnapshot.projects, activeProjectId]
+  );
+
+  const projectTasks = useMemo(
+    () =>
+      activeProject
+        ? plannerSnapshot.tasks.filter((t) => t.projectId === activeProject.id)
+        : [],
+    [plannerSnapshot.tasks, activeProject]
+  );
+
+  const projectReport = useMemo(() => {
+    if (!activeProject) return null;
+    const ms = plannerSnapshot.milestones.filter((m) => m.projectId === activeProject.id);
+    const ss = plannerSnapshot.sessions.filter((s) => s.projectId === activeProject.id);
+    return calculateProjectProgress(activeProject, ms, projectTasks, ss);
+  }, [activeProject, plannerSnapshot.milestones, plannerSnapshot.sessions, projectTasks]);
+
+  const healthBadgeMeta: Record<ProgressHealthGrade, { label: string; color: string; bg: string }> = {
+    ahead: { label: '超前', color: 'var(--green)', bg: 'var(--green-soft)' },
+    normal: { label: '正常', color: 'var(--accent)', bg: 'var(--accent-soft)' },
+    behind: { label: '滞后', color: 'var(--amber)', bg: 'var(--amber-soft)' },
+    danger: { label: '预警', color: '#dc2626', bg: 'rgba(220,38,38,0.12)' }
+  };
 
   // Auto-expand top-level folders on workspace load
   useEffect(() => {
@@ -373,7 +414,7 @@ export const LeftSidebar: React.FC = () => {
     );
   };
 
-  const tabBtn = (tab: 'files' | 'search' | 'tags', label: string) => {
+  const tabBtn = (tab: LeftSidebarTab, label: string) => {
     const active = leftTab === tab;
     return (
       <button
@@ -406,6 +447,7 @@ export const LeftSidebar: React.FC = () => {
       >
         <div className="flex items-center gap-1">
           {tabBtn('files', '文件树')}
+          {tabBtn('planner', '规划')}
           {tabBtn('search', '搜索')}
           {tabBtn('tags', '标签')}
         </div>
@@ -661,6 +703,169 @@ export const LeftSidebar: React.FC = () => {
           <div className="mt-auto text-[11px]" style={{ color: 'var(--text-soft)' }}>
             工作区共 {flattenFiles(tree).length} 个文件
           </div>
+        </div>
+      )}
+
+      {leftTab === 'planner' && (
+        <div className="flex-1 flex flex-col min-h-0 p-2.5 gap-2.5">
+          {plannerSnapshot.projects.length === 0 ? (
+            <div
+              className="p-3 rounded-[10px] flex flex-col items-center gap-2 text-center"
+              style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+            >
+              <CalendarCheck size={20} style={{ color: 'var(--accent)' }} />
+              <div className="text-[12px]" style={{ color: 'var(--text-muted)' }}>
+                当前工作区暂无学习项目
+              </div>
+              <button
+                onClick={() => openPlanner(undefined, 'tree')}
+                className="px-3 py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer border-none text-white"
+                style={{ background: 'var(--accent)' }}
+              >
+                打开规划工作台
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={activeProject?.id ?? ''}
+                  onChange={(e) => setActiveProjectId(e.target.value)}
+                  className="flex-1 min-w-0 px-2 py-1 rounded-[8px] text-[12px] font-semibold outline-none"
+                  style={{
+                    background: 'var(--surface-alt)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text)'
+                  }}
+                >
+                  {plannerSnapshot.projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {activeProject && projectReport && (
+                <div
+                  className="p-2.5 rounded-[10px] flex flex-col gap-1.5"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="flex items-center justify-between text-[11.5px]">
+                    <span style={{ color: 'var(--text-muted)' }}>
+                      实际 {projectReport.actualPct.toFixed(0)}% / 计划{' '}
+                      {projectReport.planPct.toFixed(0)}%
+                    </span>
+                    <span
+                      className="px-1.5 py-0.5 rounded text-[10px] font-semibold"
+                      style={{
+                        background: healthBadgeMeta[projectReport.grade].bg,
+                        color: healthBadgeMeta[projectReport.grade].color
+                      }}
+                    >
+                      {healthBadgeMeta[projectReport.grade].label}
+                    </span>
+                  </div>
+                  <div
+                    className="h-2 rounded-full overflow-hidden"
+                    style={{ background: 'var(--border)' }}
+                  >
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${Math.min(100, Math.max(0, projectReport.actualPct))}%`,
+                        background: healthBadgeMeta[projectReport.grade].color
+                      }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10.5px]" style={{ color: 'var(--text-soft)' }}>
+                    <span>已完成 {projectReport.doneTasks}/{projectReport.totalTasks} 项</span>
+                    <span>目标 {activeProject.endDate}</span>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex-1 overflow-y-auto flex flex-col gap-1 pr-0.5">
+                {projectTasks.map((task) => {
+                  const done = task.status === 'done';
+                  return (
+                    <div
+                      key={task.id}
+                      className="flex items-center gap-1.5 px-2 py-1.5 rounded-[8px]"
+                      style={{
+                        background: 'var(--surface-alt)',
+                        border: '1px solid var(--border)',
+                        opacity: done ? 0.65 : 1
+                      }}
+                    >
+                      <button
+                        onClick={() =>
+                          void updateTask({
+                            id: task.id,
+                            status: done ? 'todo' : 'done',
+                            progress: done ? 0 : 100
+                          })
+                        }
+                        title={done ? '标记为未完成' : '快速打卡完成'}
+                        className="grid place-items-center w-[16px] h-[16px] rounded-[4px] shrink-0 cursor-pointer"
+                        style={{
+                          background: done ? 'var(--green)' : 'var(--surface)',
+                          border: `1px solid ${done ? 'var(--green)' : 'var(--border-strong)'}`,
+                          color: '#fff'
+                        }}
+                      >
+                        {done && <Check size={10} />}
+                      </button>
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={`text-[12px] truncate ${done ? 'line-through' : ''}`}
+                          style={{ color: 'var(--text)' }}
+                        >
+                          {task.title}
+                        </div>
+                        <div className="text-[10px] truncate" style={{ color: 'var(--text-soft)' }}>
+                          {task.dueDate ? `截止 ${task.dueDate}` : '未排期'} ·{' '}
+                          {Math.round(task.progress)}%
+                        </div>
+                      </div>
+                      {(task.linkedFile || task.linkedNote) && (
+                        <button
+                          onClick={() => openTaskWorkspace(task)}
+                          title="开始学习（联动打开课件与笔记）"
+                          className="grid place-items-center w-[22px] h-[22px] rounded-[6px] shrink-0 cursor-pointer border-none"
+                          style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+                        >
+                          <Play size={10} />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="flex flex-col gap-1.5 pt-1">
+                <button
+                  onClick={() => openPlanner(undefined, 'dashboard')}
+                  className="flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-[8px] text-[12px] font-semibold cursor-pointer border-none text-white"
+                  style={{ background: 'var(--accent)' }}
+                >
+                  <CalendarCheck size={13} />
+                  <span>打开完整规划与燃尽图</span>
+                </button>
+                <button
+                  onClick={() => openPlanner(undefined, 'tree')}
+                  className="py-1 px-2.5 rounded-[7px] text-[11px] cursor-pointer"
+                  style={{
+                    background: 'var(--surface-alt)',
+                    border: '1px solid var(--border)',
+                    color: 'var(--text-muted)'
+                  }}
+                >
+                  大纲树 / 看板 / 甘特时间轴
+                </button>
+              </div>
+            </>
+          )}
         </div>
       )}
 

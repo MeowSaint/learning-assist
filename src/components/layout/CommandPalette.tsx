@@ -29,6 +29,7 @@ export const CommandPalette: React.FC = () => {
     setCommandPaletteOpen,
     setSettingsModalOpen,
     openFile,
+    openPlanner,
     openDirectoryDialog,
     closeWorkspace,
     createSampleWorkspace,
@@ -83,6 +84,18 @@ export const CommandPalette: React.FC = () => {
         label: '一键生成示例学习工作区',
         badge: '工作区',
         run: () => void createSampleWorkspace()
+      },
+      {
+        id: 'planner:tree',
+        label: '打开学习规划（大纲 / 看板 / 甘特图）',
+        badge: '规划',
+        run: () => openPlanner(undefined, 'tree')
+      },
+      {
+        id: 'planner:dashboard',
+        label: '打开学习进度与诊断仪表盘（燃尽图）',
+        badge: '规划',
+        run: () => openPlanner(undefined, 'dashboard')
       },
       {
         id: 'app:settings',
@@ -148,9 +161,11 @@ export const CommandPalette: React.FC = () => {
     query,
     vimEnabled,
     openFile,
+    setCommandPaletteOpen,
+    setSettingsModalOpen,
+    openFile,
+    openPlanner,
     openDirectoryDialog,
-    closeWorkspace,
-    createSampleWorkspace,
     setSettingsModalOpen,
     setTheme,
     setDensity,

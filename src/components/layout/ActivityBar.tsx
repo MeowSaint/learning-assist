@@ -1,5 +1,6 @@
 import React from 'react';
 import {
+  CalendarCheck,
   Columns2,
   Files,
   FolderOpen,
@@ -8,6 +9,7 @@ import {
   Settings,
   Tags
 } from 'lucide-react';
+import type { LeftSidebarTab } from '../../types/ipc';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
 export const ActivityBar: React.FC = () => {
@@ -29,7 +31,7 @@ export const ActivityBar: React.FC = () => {
     color: active ? 'var(--accent)' : 'var(--text-muted)'
   });
 
-  const handleLeftClick = (tab: 'files' | 'search' | 'tags') => {
+  const handleLeftClick = (tab: LeftSidebarTab) => {
     if (!leftCollapsed && leftTab === tab) {
       toggleLeftCollapsed(true);
     } else {
@@ -49,6 +51,15 @@ export const ActivityBar: React.FC = () => {
         style={btnStyle(!leftCollapsed && leftTab === 'files')}
       >
         <Files size={18} />
+      </button>
+
+      <button
+        onClick={() => handleLeftClick('planner')}
+        title="学习项目与规划"
+        className="grid place-items-center w-[36px] h-[36px] rounded-[10px] border-none cursor-pointer transition-colors"
+        style={btnStyle(!leftCollapsed && leftTab === 'planner')}
+      >
+        <CalendarCheck size={18} />
       </button>
 
       <button

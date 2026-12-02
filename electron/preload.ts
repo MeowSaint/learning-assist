@@ -1,9 +1,17 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
   AppSettingsPatch,
+  CreateMilestoneInput,
+  CreateProjectInput,
+  CreateTaskInput,
   FsChangeEvent,
   LearningAssistAPI,
+  LogSessionInput,
   PdfAnnotation,
+  TaskDatePatch,
+  UpdateMilestoneInput,
+  UpdateProjectInput,
+  UpdateTaskInput,
   WorkspacePrefs
 } from '../src/types/ipc.js';
 
@@ -83,6 +91,25 @@ const api: LearningAssistAPI = {
     convertOfficeToPdf: (relPath: string) => ipcRenderer.invoke('toolchain:convertOfficeToPdf', relPath),
     readCacheBinary: (cacheRelPath: string) =>
       ipcRenderer.invoke('toolchain:readCacheBinary', cacheRelPath)
+  },
+  planner: {
+    getSnapshot: () => ipcRenderer.invoke('planner:getSnapshot'),
+    createProject: (input: CreateProjectInput) => ipcRenderer.invoke('planner:createProject', input),
+    updateProject: (input: UpdateProjectInput) => ipcRenderer.invoke('planner:updateProject', input),
+    deleteProject: (id: string) => ipcRenderer.invoke('planner:deleteProject', id),
+    createMilestone: (input: CreateMilestoneInput) =>
+      ipcRenderer.invoke('planner:createMilestone', input),
+    updateMilestone: (input: UpdateMilestoneInput) =>
+      ipcRenderer.invoke('planner:updateMilestone', input),
+    deleteMilestone: (id: string) => ipcRenderer.invoke('planner:deleteMilestone', id),
+    createTask: (input: CreateTaskInput) => ipcRenderer.invoke('planner:createTask', input),
+    updateTask: (input: UpdateTaskInput) => ipcRenderer.invoke('planner:updateTask', input),
+    deleteTask: (id: string) => ipcRenderer.invoke('planner:deleteTask', id),
+    batchCreateTasks: (inputs: CreateTaskInput[]) =>
+      ipcRenderer.invoke('planner:batchCreateTasks', inputs),
+    batchUpdateTaskDates: (patches: TaskDatePatch[]) =>
+      ipcRenderer.invoke('planner:batchUpdateTaskDates', patches),
+    logSession: (input: LogSessionInput) => ipcRenderer.invoke('planner:logSession', input)
   }
 };
 
