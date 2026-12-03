@@ -10,6 +10,8 @@ interface MarkdownEditorPaneProps {
   relPath: string;
 }
 
+const EMPTY_TAGS: string[] = [];
+
 export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, relPath }) => {
   const {
     editorViewMode,
@@ -25,7 +27,7 @@ export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, 
   } = useWorkspaceStore(
     useShallow((s) => ({
       editorViewMode: s.editorViewMode,
-      tags: s.tagsByFile[relPath] ?? [],
+      tags: s.tagsByFile[relPath] ?? EMPTY_TAGS,
       isDirty: Boolean(s.dirtyFiles[relPath]),
       autoSaveDelayMs: s.settings.editor.autoSaveDelayMs,
       setEditorViewMode: s.setEditorViewMode,

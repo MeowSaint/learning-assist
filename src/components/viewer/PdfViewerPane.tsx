@@ -14,7 +14,10 @@ import {
   ZoomOut
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
+import type { PdfAnnotation } from '../../types/ipc';
 import { useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
+
+const EMPTY_ANNOTATIONS: PdfAnnotation[] = [];
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
   'pdfjs-dist/legacy/build/pdf.worker.min.mjs',
@@ -260,7 +263,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
       defaultPdfScale: s.settings.reader.defaultPdfScale,
       defaultHighlightColor: s.settings.reader.defaultHighlightColor,
       targetRecordStore: s.pdfTargetPages[relPath],
-      annotations: s.annotationsByPdf[relPath] ?? [],
+      annotations: s.annotationsByPdf[relPath] ?? EMPTY_ANNOTATIONS,
       setActivePane: s.setActivePane,
       insertQuoteIntoNote: s.insertQuoteIntoNote,
       addPdfAnnotation: s.addPdfAnnotation,

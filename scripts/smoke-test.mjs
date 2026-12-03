@@ -635,6 +635,43 @@ try {
 
   const parsed = JSON.parse(fs.readFileSync(resultJson, 'utf8'));
   assert.equal(parsed.ok, true, parsed.error);
+
+  // 12. Static regression check: ensure no useShallow(...) selector creates fresh [] or {} literals
+  const scanSrcFiles = (dir) => {
+    const out = [];
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) out.push(...scanSrcFiles(full));
+      else if (/\.(ts|tsx)$/.test(entry.name)) out.push(full);
+    }
+    return out;
+  };
+  for (const file of scanSrcFiles(path.resolve('src'))) {
+    const content = fs.readFileSync(file, 'utf8');
+    let searchFrom = 0;
+    while (true) {
+      const idx = content.indexOf('useShallow(', searchFrom);
+      if (idx === -1) break;
+      let depth = 0;
+      let end = idx + 'useShallow'.length;
+      for (; end < content.length; end++) {
+        const ch = content[end];
+        if (ch === '(') depth += 1;
+        else if (ch === ')') {
+          depth -= 1;
+          if (depth === 0) break;
+        }
+      }
+      const block = content.slice(idx, end + 1);
+      assert.equal(
+        /\?\?\s*(\[\s*\]|\{\s*\})/.test(block),
+        false,
+        `Unstable fallback literal inside useShallow in ${file}`
+      );
+      searchFrom = end + 1;
+    }
+  }
+
   console.log(`[smoke-test] PASSED (indexed ${parsed.count} sample files, FTS5 + tags + backlinks + annotations + path-guard + Office fallback + link-repair verified; texCompiled=${parsed.texCompiled}, officeConverted=${parsed.officeConverted})`);
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });
