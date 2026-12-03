@@ -56,6 +56,11 @@ import {
   buildVelocityRebalancePatches,
   calculateProjectProgress
 } from ${JSON.stringify(path.resolve('src/utils/progressEngine.ts'))};
+import {
+  buildPlannerAiSystemInstruction,
+  executePlannerActionProposal,
+  extractPlannerActionProposal
+} from ${JSON.stringify(path.resolve('src/utils/plannerAiActions.ts'))};
 
 async function run() {
   const vault = ${JSON.stringify(vaultDir)};
@@ -502,6 +507,97 @@ async function run() {
   } finally {
     mockServer.close();
   }
+
+  // 11. Verify AI Planner Action Card parsing, strict allowlist, and DB execution
+  const streamPending = extractPlannerActionProposal('正在规划中\\n\\n\`\`\`planner-actions\\n{"summary":"x"');
+  assert.equal(streamPending.isIncompleteBlock, true, 'Incomplete planner-actions stream detected');
+  assert.equal(streamPending.proposal, null);
+
+  const plainJsonOnly = extractPlannerActionProposal('普通回答：\\n\`\`\`json\\n{"summary":"ignored","actions":[{"type":"create_task","title":"X"}]}\\n\`\`\`');
+  assert.equal(plainJsonOnly.proposal, null, 'Plain json block is NOT parsed as planner action card');
+
+  const rawAiBatch1 = [
+    '为你拆解如下学习规划：',
+    '',
+    '\`\`\`planner-actions',
+    JSON.stringify({
+      summary: '创建线代强化项目、阶段里程碑与2个任务',
+      actions: [
+        { type: 'update_settings', themeId: 'sky' },
+        { type: 'create_project', tempId: 'ai_p1', name: 'AI 生成线代冲刺', startDate: '2026-12-01', endDate: '2026-12-20', targetDailyHours: 2.5 },
+        { type: 'create_milestone', tempId: 'ai_m1', projectId: 'ai_p1', title: '特征值通关', dueDate: '2026-12-10' },
+        { type: 'create_task', projectId: 'ai_p1', milestoneId: 'ai_m1', title: 'AI 任务1-谱定理精读', priority: 'high', startDate: '2026-12-03', dueDate: '2026-12-05', estimatedHours: 3 },
+        { type: 'create_task', projectId: 'ai_p1', milestoneId: 'ai_m1', title: 'AI 任务2-真题演练', priority: 'medium', startDate: '2026-12-06', dueDate: '2026-12-08', estimatedHours: 2 }
+      ]
+    }),
+    '\`\`\`'
+  ].join('\\n');
+
+  const extracted1 = extractPlannerActionProposal(rawAiBatch1, '2026-12-03');
+  assert.ok(extracted1.proposal, 'Planner action card extracted');
+  assert.equal(extracted1.proposal.actions.length, 4, 'Disallowed update_settings filtered out');
+  assert.equal(extracted1.displayMarkdown, '为你拆解如下学习规划：');
+
+  const plannerDeps = {
+    getSnapshot: () => db.getPlannerSnapshot(),
+    activeProjectId: null,
+    createProject: async (input) => db.createProject(input),
+    updateProject: async (input) => db.updateProject(input),
+    deleteProject: async (id) => db.deleteProject(id),
+    createMilestone: async (input) => db.createMilestone(input),
+    updateMilestone: async (input) => db.updateMilestone(input),
+    deleteMilestone: async (id) => db.deleteMilestone(id),
+    createTask: async (input) => db.createTask(input),
+    updateTask: async (input) => db.updateTask(input),
+    deleteTask: async (id) => db.deleteTask(id),
+    rescheduleOverdue: async (projectId) => {
+      const s = db.getPlannerSnapshot();
+      const proj = s.projects.find((p) => p.id === projectId);
+      const patches = buildOverdueReschedulePatches(s.tasks.filter((t) => t.projectId === projectId), '2026-12-03', proj?.targetDailyHours ?? 2);
+      if (patches.length > 0) db.batchUpdateTaskDates(patches);
+    },
+    rebalanceByVelocity: async () => {}
+  };
+
+  const execRes1 = await executePlannerActionProposal(extracted1.proposal, plannerDeps);
+  assert.equal(execRes1.succeeded, 4, 'Batch 1 created project + milestone + 2 tasks');
+  assert.equal(execRes1.failed, 0);
+  const snapAfter1 = db.getPlannerSnapshot();
+  const createdAiProj = snapAfter1.projects.find((p) => p.name === 'AI 生成线代冲刺');
+  assert.ok(createdAiProj, 'AI project persisted in SQLite');
+  const createdAiMs = snapAfter1.milestones.find((m) => m.projectId === createdAiProj.id && m.title === '特征值通关');
+  assert.ok(createdAiMs, 'AI milestone linked to created project');
+  const createdAiTasks = snapAfter1.tasks.filter((t) => t.projectId === createdAiProj.id);
+  assert.equal(createdAiTasks.length, 2);
+  assert.equal(createdAiTasks[0].milestoneId, createdAiMs.id, 'AI task linked via tempId to milestone');
+
+  const sysPromptCheck = buildPlannerAiSystemInstruction(snapAfter1, createdAiProj.id, '2026-12-03');
+  assert.ok(sysPromptCheck.includes('AI 生成线代冲刺') && sysPromptCheck.includes('AI 任务1-谱定理精读'), 'Planner AI system instruction includes live snapshot');
+
+  const rawAiBatch2 = [
+    '已为你更新任务状态并清理冗余项：',
+    '\`\`\`planner-actions',
+    JSON.stringify({
+      summary: '完成任务1并删除任务2',
+      actions: [
+        { type: 'update_task', projectName: 'AI 生成线代冲刺', taskTitle: 'AI 任务1-谱定理精读', status: 'done', progress: 100 },
+        { type: 'delete_task', projectName: 'AI 生成线代冲刺', taskTitle: 'AI 任务2-真题演练' }
+      ]
+    }),
+    '\`\`\`'
+  ].join('\\n');
+  const extracted2 = extractPlannerActionProposal(rawAiBatch2, '2026-12-03');
+  assert.ok(extracted2.proposal);
+  const execRes2 = await executePlannerActionProposal(extracted2.proposal, {
+    ...plannerDeps,
+    activeProjectId: createdAiProj.id
+  });
+  assert.equal(execRes2.succeeded, 2, 'Batch 2 updated task1 and deleted task2');
+  const snapAfter2 = db.getPlannerSnapshot();
+  const tasksAfter2 = snapAfter2.tasks.filter((t) => t.projectId === createdAiProj.id);
+  assert.equal(tasksAfter2.length, 1);
+  assert.equal(tasksAfter2[0].status, 'done');
+  assert.equal(tasksAfter2[0].progress, 100);
 
   db.close();
   fs.writeFileSync(${JSON.stringify(resultJson)}, JSON.stringify({ ok: true, count, texCompiled, officeConverted }));

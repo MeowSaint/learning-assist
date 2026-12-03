@@ -37,6 +37,15 @@ import {
   calculateProjectProgress,
   getTodayStr
 } from '../utils/progressEngine';
+import {
+  buildPlannerAiSystemInstruction,
+  executePlannerActionProposal,
+  extractPlannerActionProposal,
+  type AiPlannerActionState,
+  type PlannerActionProposal
+} from '../utils/plannerAiActions';
+
+export type { AiPlannerActionState };
 
 export const PLANNER_TAB_ID = '__planner__';
 export type PaneId = 'left' | 'right';
@@ -51,6 +60,7 @@ export interface AiChatMessage {
   model?: string;
   provider?: AiProviderId;
   contextLabels?: string[];
+  plannerActionState?: AiPlannerActionState;
   error?: string;
   createdAt: number;
 }
@@ -332,6 +342,11 @@ export interface WorkspaceStoreState {
   abortAiMessage: () => Promise<void>;
   clearAiChat: () => void;
   handleAiStreamChunk: (chunk: AiStreamChunk) => void;
+  executeAiPlannerProposal: (
+    messageId: string,
+    proposal: PlannerActionProposal,
+    selectedIndices?: number[]
+  ) => Promise<void>;
 
   showToast: (msg: string) => void;
   persistPrefsSoon: () => void;
@@ -1376,12 +1391,29 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     };
 
     const history: AiMessage[] = [];
+    const systemParts: string[] = [];
     if (state.settings.ai.systemPrompt.trim()) {
-      history.push({ role: 'system', content: state.settings.ai.systemPrompt.trim() });
+      systemParts.push(state.settings.ai.systemPrompt.trim());
+    }
+    if (state.workspaceRoot) {
+      systemParts.push(
+        buildPlannerAiSystemInstruction(
+          state.plannerSnapshot,
+          state.activeProjectId,
+          getTodayStr()
+        )
+      );
+    }
+    if (systemParts.length > 0) {
+      history.push({ role: 'system', content: systemParts.join('\n\n') });
     }
     for (const m of state.aiMessages.slice(-10)) {
       if (!m.content.trim() || m.error) continue;
-      history.push({ role: m.role, content: m.content });
+      const cleanContent =
+        m.role === 'assistant'
+          ? extractPlannerActionProposal(m.content).displayMarkdown || m.content
+          : m.content;
+      history.push({ role: m.role, content: cleanContent });
     }
 
     let enrichedUserPrompt = trimmed;
@@ -1418,6 +1450,95 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   clearAiChat: () => set({ aiMessages: [], aiStreamingRequestId: null }),
+
+  executeAiPlannerProposal: async (messageId, proposal, selectedIndices) => {
+    if (!get().workspaceRoot) {
+      get().showToast('请先打开本地工作区后再执行学习规划操作');
+      return;
+    }
+
+    const existingMsg = get().aiMessages.find((m) => m.id === messageId);
+    const prevResults = { ...(existingMsg?.plannerActionState?.results ?? {}) };
+
+    set((s) => ({
+      aiMessages: s.aiMessages.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              plannerActionState: {
+                status: 'running',
+                results: prevResults,
+                touchedProjectId: m.plannerActionState?.touchedProjectId ?? null
+              }
+            }
+          : m
+      )
+    }));
+
+    const res = await executePlannerActionProposal(
+      proposal,
+      {
+        getSnapshot: () => get().plannerSnapshot,
+        activeProjectId: get().activeProjectId,
+        createProject: (input) => window.learningAssist.planner.createProject(input),
+        updateProject: (input) => window.learningAssist.planner.updateProject(input),
+        deleteProject: (id) => window.learningAssist.planner.deleteProject(id),
+        createMilestone: (input) => window.learningAssist.planner.createMilestone(input),
+        updateMilestone: (input) => window.learningAssist.planner.updateMilestone(input),
+        deleteMilestone: (id) => window.learningAssist.planner.deleteMilestone(id),
+        createTask: (input) => window.learningAssist.planner.createTask(input),
+        updateTask: (input) => window.learningAssist.planner.updateTask(input),
+        deleteTask: (id) => window.learningAssist.planner.deleteTask(id),
+        rescheduleOverdue: (projectId) => get().rescheduleOverdue(projectId),
+        rebalanceByVelocity: (projectId) => get().rebalanceByVelocity(projectId)
+      },
+      selectedIndices
+    );
+
+    await get().loadPlanner();
+
+    const mergedResults = { ...prevResults };
+    for (const r of res.results) {
+      mergedResults[r.index] = r;
+    }
+
+    const touchedProjectId =
+      res.touchedProjectId ?? existingMsg?.plannerActionState?.touchedProjectId ?? null;
+    if (touchedProjectId && get().plannerSnapshot.projects.some((p) => p.id === touchedProjectId)) {
+      set({ activeProjectId: touchedProjectId });
+    }
+
+    const allResolvedOk = proposal.actions.every((_, idx) => mergedResults[idx]?.ok === true);
+    const nextStatus: AiPlannerActionState['status'] =
+      res.failed === 0 && (allResolvedOk || selectedIndices !== undefined)
+        ? 'applied'
+        : res.succeeded > 0
+          ? 'partial'
+          : 'error';
+
+    set((s) => ({
+      aiMessages: s.aiMessages.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              plannerActionState: {
+                status: nextStatus,
+                results: mergedResults,
+                touchedProjectId
+              }
+            }
+          : m
+      )
+    }));
+
+    if (res.failed === 0) {
+      get().showToast(`已成功执行 ${res.succeeded} 项学习规划变更`);
+    } else if (res.succeeded > 0) {
+      get().showToast(`已完成 ${res.succeeded} 项，另有 ${res.failed} 项失败，可重试`);
+    } else {
+      get().showToast(`执行失败：${res.results[0]?.error || '请检查目标项目或任务是否存在'}`);
+    }
+  },
 
   handleAiStreamChunk: (chunk) => {
     pendingAiChunks.push(chunk);

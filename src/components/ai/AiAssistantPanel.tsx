@@ -18,9 +18,14 @@ import {
   useWorkspaceStore,
   type AiChatMessage
 } from '../../stores/useWorkspaceStore';
-import type { AiProviderId } from '../../types/ipc';
+import type { AiProviderId, PlannerSnapshot } from '../../types/ipc';
 import { createMarkdownRenderer } from '../../utils/markdown';
+import {
+  extractPlannerActionProposal,
+  type PlannerActionProposal
+} from '../../utils/plannerAiActions';
 import { calculateProjectProgress } from '../../utils/progressEngine';
+import { PlannerActionCard } from './PlannerActionCard';
 import type MarkdownIt from 'markdown-it';
 
 const PROMPT_TEMPLATES: Array<{
@@ -50,7 +55,14 @@ const PROMPT_TEMPLATES: Array<{
     id: 'plan',
     label: '规划诊断',
     prompt:
-      '请结合我当前学习项目的计划与实际进度偏差、估时偏差比及剩余工作量，诊断规划是否激进并给出未来 3 天的可执行调整建议：',
+      '请结合我当前学习项目的计划与实际进度偏差、估时偏差比及剩余工作量，诊断规划是否激进；如需调整排期或任务拆解，请附上学习规划执行卡片：',
+    needsProject: true
+  },
+  {
+    id: 'task_plan',
+    label: 'AI 调整任务',
+    prompt:
+      '请根据我的目标帮我拆解或调整当前学习规划（项目、里程碑与任务排期），并输出一键执行卡片：',
     needsProject: true
   }
 ];
@@ -59,22 +71,47 @@ interface AiMessageItemProps {
   msg: AiChatMessage;
   isStreamingThis: boolean;
   md: MarkdownIt;
+  plannerSnapshot: PlannerSnapshot;
+  onExecuteProposal: (
+    messageId: string,
+    proposal: PlannerActionProposal,
+    selectedIndices: number[]
+  ) => Promise<void>;
+  onOpenPlanner: (projectId?: string) => void;
   onInsertQuote: (text: string) => void;
   onCopy: (text: string) => void;
 }
 
 const AiMessageItem: React.FC<AiMessageItemProps> = React.memo(
-  ({ msg, isStreamingThis, md, onInsertQuote, onCopy }) => {
+  ({
+    msg,
+    isStreamingThis,
+    md,
+    plannerSnapshot,
+    onExecuteProposal,
+    onOpenPlanner,
+    onInsertQuote,
+    onCopy
+  }) => {
     const [reasoningOpenManual, setReasoningOpenManual] = useState<boolean | null>(null);
     const isUser = msg.role === 'user';
     const hasReasoning = Boolean(msg.reasoning?.trim());
     const reasoningOpen =
       reasoningOpenManual ?? (isStreamingThis && !msg.content);
 
+    const extracted = useMemo(() => {
+      if (isUser || !msg.content) {
+        return { displayMarkdown: msg.content, proposal: null, isIncompleteBlock: false };
+      }
+      return extractPlannerActionProposal(msg.content);
+    }, [isUser, msg.content]);
+
     const renderedHtml = useMemo(() => {
-      if (isUser || !msg.content) return '';
-      return md.render(msg.content);
-    }, [isUser, msg.content, md]);
+      if (isUser || !extracted.displayMarkdown) return '';
+      return md.render(extracted.displayMarkdown);
+    }, [isUser, extracted.displayMarkdown, md]);
+
+    const exportText = extracted.displayMarkdown || msg.content;
 
     return (
       <div
@@ -141,16 +178,56 @@ const AiMessageItem: React.FC<AiMessageItemProps> = React.memo(
           <div className="text-[12px]" style={{ color: '#dc2626' }}>
             请求失败：{msg.error}
           </div>
-        ) : msg.content ? (
-          <div
-            className="md-preview text-[12.5px] leading-relaxed overflow-x-auto"
-            dangerouslySetInnerHTML={{ __html: renderedHtml }}
-          />
-        ) : isStreamingThis ? (
-          <div className="text-[12px] animate-pulse" style={{ color: 'var(--text-soft)' }}>
-            正在思考并生成回答...
-          </div>
-        ) : null}
+        ) : (
+          <>
+            {renderedHtml && (
+              <div
+                className="md-preview text-[12.5px] leading-relaxed overflow-x-auto"
+                dangerouslySetInnerHTML={{ __html: renderedHtml }}
+              />
+            )}
+            {isStreamingThis && extracted.isIncompleteBlock && (
+              <div
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-[8px] text-[11px] animate-pulse"
+                style={{
+                  background: 'var(--accent-soft)',
+                  color: 'var(--accent)',
+                  border: '1px dashed var(--accent)'
+                }}
+              >
+                <Sparkles size={12} />
+                <span>正在生成学习规划执行卡片...</span>
+              </div>
+            )}
+            {!isStreamingThis && extracted.proposal && (
+              <PlannerActionCard
+                messageId={msg.id}
+                proposal={extracted.proposal}
+                snapshot={plannerSnapshot}
+                actionState={msg.plannerActionState}
+                onExecute={(selected) => onExecuteProposal(msg.id, extracted.proposal!, selected)}
+                onOpenPlanner={onOpenPlanner}
+              />
+            )}
+            {!isStreamingThis && extracted.parseError && (
+              <div
+                className="px-2 py-1 rounded text-[11px]"
+                style={{
+                  background: 'var(--amber-soft)',
+                  color: 'var(--amber)',
+                  border: '1px solid var(--amber)'
+                }}
+              >
+                规划操作卡片解析失败：{extracted.parseError}
+              </div>
+            )}
+            {isStreamingThis && !msg.content && (
+              <div className="text-[12px] animate-pulse" style={{ color: 'var(--text-soft)' }}>
+                正在思考并生成回答...
+              </div>
+            )}
+          </>
+        )}
 
         {!isUser && msg.content && !isStreamingThis && (
           <div
@@ -159,7 +236,7 @@ const AiMessageItem: React.FC<AiMessageItemProps> = React.memo(
           >
             <div className="flex items-center gap-1">
               <button
-                onClick={() => onInsertQuote(`\n${msg.content}\n`)}
+                onClick={() => onInsertQuote(`\n${exportText}\n`)}
                 title="将 AI 回答插入当前笔记光标位置"
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer border-none"
                 style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
@@ -168,7 +245,7 @@ const AiMessageItem: React.FC<AiMessageItemProps> = React.memo(
                 <span>插入笔记</span>
               </button>
               <button
-                onClick={() => onCopy(msg.content)}
+                onClick={() => onCopy(exportText)}
                 className="flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer border-none"
                 style={{ background: 'var(--surface)', color: 'var(--text-muted)' }}
               >
@@ -221,6 +298,9 @@ export const AiAssistantPanel: React.FC = () => {
     sendAiMessage,
     abortAiMessage,
     clearAiChat,
+    executeAiPlannerProposal,
+    openPlanner,
+    setActiveProjectId,
     insertQuoteIntoNote,
     showToast
   } = useWorkspaceStore(
@@ -249,6 +329,9 @@ export const AiAssistantPanel: React.FC = () => {
       sendAiMessage: s.sendAiMessage,
       abortAiMessage: s.abortAiMessage,
       clearAiChat: s.clearAiChat,
+      executeAiPlannerProposal: s.executeAiPlannerProposal,
+      openPlanner: s.openPlanner,
+      setActiveProjectId: s.setActiveProjectId,
       insertQuoteIntoNote: s.insertQuoteIntoNote,
       showToast: s.showToast
     }))
@@ -585,7 +668,7 @@ export const AiAssistantPanel: React.FC = () => {
               AI 学习助手就绪
             </div>
             <div className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-soft)' }}>
-              勾选上方「上下文胶囊」可免复制直接针对当前笔记、PDF 批注或项目进度提问，支持 DeepSeek R1 思考链展示与一键插入笔记。
+              勾选上方「上下文胶囊」可针对笔记、PDF 或项目进度提问；支持输出「学习规划执行卡片」，在对话中一键创建或修改项目、里程碑与任务。
             </div>
           </div>
         ) : (
@@ -595,6 +678,12 @@ export const AiAssistantPanel: React.FC = () => {
               msg={msg}
               isStreamingThis={aiStreamingRequestId === msg.id}
               md={md}
+              plannerSnapshot={plannerSnapshot}
+              onExecuteProposal={executeAiPlannerProposal}
+              onOpenPlanner={(projId) => {
+                if (projId) setActiveProjectId(projId);
+                openPlanner();
+              }}
               onInsertQuote={insertQuoteIntoNote}
               onCopy={(text) => {
                 void navigator.clipboard.writeText(text);
