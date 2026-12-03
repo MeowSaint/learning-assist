@@ -4,8 +4,10 @@ import {
   ChevronDown,
   Columns2,
   Command,
+  FolderInput,
   FolderOpen,
   Home,
+  Loader2,
   Minimize2,
   Minus,
   Settings,
@@ -20,6 +22,7 @@ export const TopBar: React.FC = () => {
   const {
     appInfo,
     workspaceRoot,
+    loadingWorkspace,
     splitEnabled,
     zenMode,
     toggleSplit,
@@ -28,12 +31,14 @@ export const TopBar: React.FC = () => {
     openWorkspace,
     closeWorkspace,
     createSampleWorkspace,
+    removeRecentWorkspace,
     setCommandPaletteOpen,
     setSettingsModalOpen
   } = useWorkspaceStore(
     useShallow((s) => ({
       appInfo: s.appInfo,
       workspaceRoot: s.workspaceRoot,
+      loadingWorkspace: s.loadingWorkspace,
       splitEnabled: s.splitEnabled,
       zenMode: s.zenMode,
       toggleSplit: s.toggleSplit,
@@ -42,6 +47,7 @@ export const TopBar: React.FC = () => {
       openWorkspace: s.openWorkspace,
       closeWorkspace: s.closeWorkspace,
       createSampleWorkspace: s.createSampleWorkspace,
+      removeRecentWorkspace: s.removeRecentWorkspace,
       setCommandPaletteOpen: s.setCommandPaletteOpen,
       setSettingsModalOpen: s.setSettingsModalOpen
     }))
@@ -49,6 +55,7 @@ export const TopBar: React.FC = () => {
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [quickPath, setQuickPath] = useState('');
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 16, top: 62 });
   const wsBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -141,8 +148,12 @@ export const TopBar: React.FC = () => {
               color: menuOpen ? 'var(--accent)' : 'var(--text-muted)'
             }}
           >
-            <FolderOpen size={13} className="shrink-0" style={{ color: 'var(--accent)' }} />
-            <span className="truncate">{workspaceName}</span>
+            {loadingWorkspace ? (
+              <Loader2 size={13} className="shrink-0 animate-spin" style={{ color: 'var(--accent)' }} />
+            ) : (
+              <FolderOpen size={13} className="shrink-0" style={{ color: 'var(--accent)' }} />
+            )}
+            <span className="truncate">{loadingWorkspace ? '打开中...' : workspaceName}</span>
             <ChevronDown size={12} className="shrink-0 opacity-75" />
           </button>
         </div>
@@ -150,7 +161,7 @@ export const TopBar: React.FC = () => {
         {menuOpen && (
           <div
             ref={menuRef}
-            className="fixed z-50 w-[290px] p-1.5 rounded-[12px] flex flex-col gap-0.5 text-[12px]"
+            className="fixed z-50 w-[310px] p-1.5 rounded-[12px] flex flex-col gap-0.5 text-[12px]"
             style={{
               left: menuPos.left,
               top: menuPos.top,
@@ -178,12 +189,43 @@ export const TopBar: React.FC = () => {
                 setMenuOpen(false);
                 void openDirectoryDialog();
               }}
-              className="flex items-center gap-2 px-2.5 py-2 rounded-[8px] text-left cursor-pointer border-none bg-transparent hover:bg-black/5"
+              className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-[8px] text-left cursor-pointer border-none bg-transparent hover:bg-black/5"
               style={{ color: 'var(--text)' }}
             >
-              <FolderOpen size={13} style={{ color: 'var(--accent)' }} />
-              <span>打开本地学习目录...</span>
+              <span className="flex items-center gap-2">
+                <FolderOpen size={13} style={{ color: 'var(--accent)' }} />
+                <span>打开本地学习目录...</span>
+              </span>
+              <span className="text-[10.5px] font-mono" style={{ color: 'var(--text-soft)' }}>
+                Ctrl+O
+              </span>
             </button>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const target = quickPath.trim();
+                if (!target) return;
+                setMenuOpen(false);
+                setQuickPath('');
+                void openWorkspace(target);
+              }}
+              className="flex items-center gap-1.5 px-2 py-1.5 mx-0.5 my-0.5 rounded-[8px]"
+              style={{
+                background: 'var(--surface-alt)',
+                border: '1px solid var(--border)'
+              }}
+            >
+              <FolderInput size={12} className="shrink-0" style={{ color: 'var(--text-soft)' }} />
+              <input
+                type="text"
+                value={quickPath}
+                onChange={(e) => setQuickPath(e.target.value)}
+                placeholder="粘贴文件夹路径，回车直达..."
+                className="flex-1 min-w-0 bg-transparent border-none outline-none text-[11.5px] font-mono"
+                style={{ color: 'var(--text)' }}
+              />
+            </form>
 
             <button
               onClick={() => {
@@ -214,30 +256,50 @@ export const TopBar: React.FC = () => {
                     const isCurrent = dir === workspaceRoot;
                     const shortName = dir.split(/[/\\]/).filter(Boolean).pop() ?? dir;
                     return (
-                      <button
+                      <div
                         key={dir}
-                        onClick={() => {
-                          setMenuOpen(false);
-                          if (!isCurrent) void openWorkspace(dir);
-                        }}
-                        title={dir}
-                        className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[8px] text-left cursor-pointer border-none transition-colors"
+                        className="group flex items-center gap-1 rounded-[8px] px-1.5"
                         style={{
-                          background: isCurrent ? 'var(--accent-soft)' : 'transparent',
-                          color: isCurrent ? 'var(--accent)' : 'var(--text)'
+                          background: isCurrent ? 'var(--accent-soft)' : 'transparent'
                         }}
                       >
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate font-medium">{shortName}</div>
-                          <div
-                            className="truncate text-[10.5px] font-mono"
+                        <button
+                          onClick={() => {
+                            setMenuOpen(false);
+                            if (!isCurrent) void openWorkspace(dir);
+                          }}
+                          title={dir}
+                          className="flex-1 min-w-0 flex items-center justify-between gap-2 px-1 py-1.5 text-left cursor-pointer border-none bg-transparent transition-colors"
+                          style={{
+                            color: isCurrent ? 'var(--accent)' : 'var(--text)'
+                          }}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate font-medium">{shortName}</div>
+                            <div
+                              className="truncate text-[10.5px] font-mono"
+                              style={{ color: 'var(--text-soft)' }}
+                            >
+                              {dir}
+                            </div>
+                          </div>
+                          {isCurrent && <Check size={13} className="shrink-0" />}
+                        </button>
+                        {!isCurrent && (
+                          <button
+                            type="button"
+                            title="移除此最近工作区"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void removeRecentWorkspace(dir);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 grid place-items-center w-5 h-5 rounded cursor-pointer border-none bg-transparent hover:bg-black/10 transition-opacity shrink-0"
                             style={{ color: 'var(--text-soft)' }}
                           >
-                            {dir}
-                          </div>
-                        </div>
-                        {isCurrent && <Check size={13} className="shrink-0" />}
-                      </button>
+                            <X size={12} />
+                          </button>
+                        )}
+                      </div>
                     );
                   })}
                 </div>

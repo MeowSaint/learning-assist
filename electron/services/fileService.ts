@@ -5,7 +5,37 @@ import chokidar, { type FSWatcher } from 'chokidar';
 import type { AppSettings, FileNode, PdfAnnotation, WorkspacePrefs } from '../../src/types/ipc.js';
 import { sanitizeFolderName } from './settingsService.js';
 
-const IGNORED_NAMES = new Set(['.learningAssist', '.git', 'node_modules', 'Thumbs.db', '.DS_Store']);
+export const IGNORED_NAMES = new Set([
+  '.learningAssist',
+  '.git',
+  'node_modules',
+  '.venv',
+  'venv',
+  '__pycache__',
+  '.pytest_cache',
+  '.mypy_cache',
+  '.cache',
+  '.next',
+  '.nuxt',
+  '.turbo',
+  '.parcel-cache',
+  'dist',
+  'build',
+  'out',
+  'target',
+  '.idea',
+  '.vscode',
+  '$RECYCLE.BIN',
+  'System Volume Information',
+  '.Trash',
+  'Thumbs.db',
+  '.DS_Store',
+  'desktop.ini'
+]);
+
+export function shouldIgnoreEntryName(name: string): boolean {
+  return IGNORED_NAMES.has(name) || name.startsWith('~$');
+}
 
 export const DEFAULT_PREFS: WorkspacePrefs = {
   themeId: 'indigo',
@@ -49,47 +79,118 @@ export async function ensureMetaDirs(workspaceRoot: string): Promise<void> {
   await fs.mkdir(path.join(metaDir, 'cache'), { recursive: true });
 }
 
-export async function buildFileTree(workspaceRoot: string, relDir = ''): Promise<FileNode[]> {
-  const absDir = resolveSafePath(workspaceRoot, relDir);
-  const entries = await fs.readdir(absDir, { withFileTypes: true });
-  const nodes: FileNode[] = [];
+export async function buildFileTree(
+  workspaceRoot: string,
+  options?: { maxDepth?: number; maxEntries?: number }
+): Promise<FileNode[]> {
+  const maxDepth = options?.maxDepth ?? 12;
+  const maxEntries = options?.maxEntries ?? 12000;
+  let seen = 0;
 
-  for (const entry of entries) {
-    if (IGNORED_NAMES.has(entry.name)) continue;
-    const childRel = toPosixRel(relDir ? path.posix.join(relDir, entry.name) : entry.name);
-    const childAbs = path.join(absDir, entry.name);
-
-    if (entry.isDirectory()) {
-      const children = await buildFileTree(workspaceRoot, childRel);
-      nodes.push({
-        name: entry.name,
-        relPath: childRel,
-        kind: 'folder',
-        ext: '',
-        size: 0,
-        mtimeMs: 0,
-        children
-      });
-    } else if (entry.isFile()) {
-      const stat = await fs.stat(childAbs);
-      const ext = path.extname(entry.name).replace(/^\./, '').toLowerCase();
-      nodes.push({
-        name: entry.name,
-        relPath: childRel,
-        kind: 'file',
-        ext,
-        size: stat.size,
-        mtimeMs: stat.mtimeMs
-      });
+  const walkDir = async (relDir: string, depth: number): Promise<FileNode[]> => {
+    if (seen >= maxEntries) return [];
+    const absDir = resolveSafePath(workspaceRoot, relDir);
+    let entries;
+    try {
+      entries = await fs.readdir(absDir, { withFileTypes: true });
+    } catch {
+      return [];
     }
-  }
 
-  nodes.sort((a, b) => {
-    if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
-    return a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
-  });
+    const filtered = entries.filter((entry) => !shouldIgnoreEntryName(entry.name));
+    const nodes: FileNode[] = [];
+    const subdirs: Array<{ name: string; childRel: string }> = [];
+    const pendingFiles: Array<{ name: string; childRel: string; childAbs: string }> = [];
 
-  return nodes;
+    for (const entry of filtered) {
+      if (seen >= maxEntries) break;
+      const childRel = toPosixRel(relDir ? path.posix.join(relDir, entry.name) : entry.name);
+      const childAbs = path.join(absDir, entry.name);
+
+      if (entry.isDirectory()) {
+        seen += 1;
+        subdirs.push({ name: entry.name, childRel });
+      } else if (entry.isFile()) {
+        seen += 1;
+        pendingFiles.push({ name: entry.name, childRel, childAbs });
+      } else if (entry.isSymbolicLink()) {
+        // Resolve valid symlinks safely while skipping broken links/junction loops
+        try {
+          const stat = await fs.stat(childAbs);
+          seen += 1;
+          if (stat.isDirectory()) {
+            subdirs.push({ name: entry.name, childRel });
+          } else if (stat.isFile()) {
+            const ext = path.extname(entry.name).replace(/^\./, '').toLowerCase();
+            nodes.push({
+              name: entry.name,
+              relPath: childRel,
+              kind: 'file',
+              ext,
+              size: stat.size,
+              mtimeMs: stat.mtimeMs
+            });
+          }
+        } catch {
+          // Skip broken symlink or permission-denied link target
+        }
+      }
+    }
+
+    const BATCH = 32;
+    for (let i = 0; i < pendingFiles.length; i += BATCH) {
+      const slice = pendingFiles.slice(i, i + BATCH);
+      const fileNodes = await Promise.all(
+        slice.map(async ({ name, childRel, childAbs }): Promise<FileNode | null> => {
+          try {
+            const stat = await fs.stat(childAbs);
+            const ext = path.extname(name).replace(/^\./, '').toLowerCase();
+            return {
+              name,
+              relPath: childRel,
+              kind: 'file',
+              ext,
+              size: stat.size,
+              mtimeMs: stat.mtimeMs
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+      for (const node of fileNodes) {
+        if (node) nodes.push(node);
+      }
+    }
+
+    for (let i = 0; i < subdirs.length; i += BATCH) {
+      const slice = subdirs.slice(i, i + BATCH);
+      const folderNodes = await Promise.all(
+        slice.map(async ({ name, childRel }): Promise<FileNode> => {
+          const children = depth < maxDepth && seen < maxEntries ? await walkDir(childRel, depth + 1) : [];
+          return {
+            name,
+            relPath: childRel,
+            kind: 'folder',
+            ext: '',
+            size: 0,
+            mtimeMs: 0,
+            children
+          };
+        })
+      );
+      nodes.push(...folderNodes);
+    }
+
+    nodes.sort((a, b) => {
+      if (a.kind !== b.kind) return a.kind === 'folder' ? -1 : 1;
+      return a.name.localeCompare(b.name, 'zh-CN', { numeric: true, sensitivity: 'base' });
+    });
+
+    return nodes;
+  };
+
+  return walkDir('', 0);
 }
 
 export async function readTextFile(workspaceRoot: string, relPath: string): Promise<string> {
@@ -310,9 +411,11 @@ export function createWorkspaceWatcher(
       const rel = path.relative(workspaceRoot, filePath);
       if (!rel) return false;
       const parts = rel.split(path.sep);
-      return parts.some((p) => IGNORED_NAMES.has(p));
+      return parts.some((p) => shouldIgnoreEntryName(p));
     },
     ignoreInitial: true,
+    ignorePermissionErrors: true,
+    depth: 10,
     persistent: true,
     awaitWriteFinish: {
       stabilityThreshold: 180,
@@ -332,7 +435,10 @@ export function createWorkspaceWatcher(
     .on('change', emit('change'))
     .on('unlink', emit('unlink'))
     .on('addDir', emit('addDir'))
-    .on('unlinkDir', emit('unlinkDir'));
+    .on('unlinkDir', emit('unlinkDir'))
+    .on('error', (err) => {
+      console.warn('[watcher] ignored error:', err);
+    });
 
   return watcher;
 }

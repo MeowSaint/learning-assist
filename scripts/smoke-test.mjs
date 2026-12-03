@@ -30,7 +30,8 @@ import {
   resolveSafePath,
   saveAnnotations,
   savePastedImage,
-  saveWorkspacePrefs
+  saveWorkspacePrefs,
+  shouldIgnoreEntryName
 } from ${JSON.stringify(path.resolve('electron/services/fileService.ts'))};
 import { repairMarkdownLinksOnMove } from ${JSON.stringify(path.resolve('electron/services/linkService.ts'))};
 import { createSampleWorkspace } from ${JSON.stringify(path.resolve('electron/services/sampleVault.ts'))};
@@ -60,9 +61,29 @@ async function run() {
   const vault = ${JSON.stringify(vaultDir)};
   await createSampleWorkspace(vault);
 
-  // 1. Verify file tree & generated sample PDF validity
+  // 1. Verify file tree, ignore rules, bounds & generated sample PDF validity
+  assert.equal(shouldIgnoreEntryName('node_modules'), true);
+  assert.equal(shouldIgnoreEntryName('.venv'), true);
+  assert.equal(shouldIgnoreEntryName('~$locked.docx'), true);
+  assert.equal(shouldIgnoreEntryName('notes.md'), false);
+
+  fs.mkdirSync(path.join(vault, 'node_modules', 'pkg'), { recursive: true });
+  fs.writeFileSync(path.join(vault, 'node_modules', 'pkg', 'a.js'), 'export const a = 1;');
+  fs.mkdirSync(path.join(vault, '.venv', 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(vault, '.venv', 'lib', 'b.py'), 'x = 1');
+  fs.writeFileSync(path.join(vault, '~$locked.docx'), 'lock');
+
   const tree = await buildFileTree(vault);
   assert.ok(tree.length >= 1, 'Sample vault folder exists');
+  assert.equal(tree.some((n) => n.name === 'node_modules' || n.name === '.venv' || n.name === '~$locked.docx'), false, 'Ignored dirs & Office lock files excluded from tree');
+
+  const boundedTree = await buildFileTree(vault, { maxDepth: 1, maxEntries: 2 });
+  assert.ok(Array.isArray(boundedTree) && boundedTree.length <= 2, 'Bounded file tree respects maxEntries/maxDepth');
+
+  fs.rmSync(path.join(vault, 'node_modules'), { recursive: true, force: true });
+  fs.rmSync(path.join(vault, '.venv'), { recursive: true, force: true });
+  fs.rmSync(path.join(vault, '~$locked.docx'), { force: true });
+
   const pdfPath = path.join(vault, '01_线性代数强化', 'resources', '线性代数第3章.pdf');
   const pdfHeader = fs.readFileSync(pdfPath).subarray(0, 8).toString('ascii');
   assert.ok(pdfHeader.startsWith('%PDF-1.4'), 'Sample PDF header valid');
@@ -73,6 +94,8 @@ async function run() {
   // 3. Verify SQLite + FTS5 trigram indexing & CJK/EN search
   const db = new DbService();
   await db.openWorkspace(vault);
+  const cancelledCount = await db.reindexAll(vault, false, () => true);
+  assert.equal(cancelledCount, 0, 'Cancelled reindexAll exits immediately');
   const count = await db.reindexAll(vault);
   assert.ok(count >= 3, 'Indexed at least 3 sample files');
 

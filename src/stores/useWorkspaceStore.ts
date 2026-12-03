@@ -161,6 +161,11 @@ function isPdfPath(relPath: string | null): boolean {
   return Boolean(relPath && relPath.toLowerCase().endsWith('.pdf'));
 }
 
+function formatIpcError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  return raw.replace(/^Error invoking remote method '[^']+':\s*(?:Error:\s*)?/i, '').trim() || '操作失败';
+}
+
 export interface WorkspaceStoreState {
   // App & Workspace
   appInfo: AppInfo;
@@ -170,6 +175,8 @@ export interface WorkspaceStoreState {
   tree: FileNode[];
   tagsByFile: Record<string, string[]>;
   loadingWorkspace: boolean;
+  indexingWorkspace: boolean;
+  workspaceError: string | null;
 
   // Layout & Visual prefs
   themeId: ThemeId;
@@ -233,9 +240,12 @@ export interface WorkspaceStoreState {
   // Actions
   initApp: () => Promise<void>;
   openDirectoryDialog: () => Promise<void>;
-  openWorkspace: (rootPath: string) => Promise<void>;
+  openWorkspace: (rootPath: string, opts?: { silent?: boolean }) => Promise<boolean>;
   closeWorkspace: () => Promise<void>;
   createSampleWorkspace: () => Promise<void>;
+  removeRecentWorkspace: (rootPath: string) => Promise<void>;
+  setIndexingWorkspace: (val: boolean) => void;
+  clearWorkspaceError: () => void;
   refreshTree: () => Promise<void>;
   applyFsChange: (tree: FileNode[], tagsByFile: Record<string, string[]>) => void;
 
@@ -398,6 +408,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   tree: [],
   tagsByFile: {},
   loadingWorkspace: false,
+  indexingWorkspace: false,
+  workspaceError: null,
 
   themeId: 'indigo',
   customCanvasColor: null,
@@ -489,23 +501,25 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     set({ appInfo: info });
     void get().refreshAiStatus();
     if (loadedSettings.general.restoreLastWorkspace && info.lastWorkspacePath) {
-      try {
-        await get().openWorkspace(info.lastWorkspacePath);
-      } catch {
-        // Last workspace may no longer exist; stay on welcome screen
-      }
+      await get().openWorkspace(info.lastWorkspacePath, { silent: true });
     }
   },
 
   openDirectoryDialog: async () => {
-    const dir = await window.learningAssist.workspace.pickDirectory();
-    if (dir) {
-      await get().openWorkspace(dir);
+    try {
+      const dir = await window.learningAssist.workspace.pickDirectory();
+      if (dir) {
+        await get().openWorkspace(dir);
+      }
+    } catch (err) {
+      const msg = formatIpcError(err);
+      set({ workspaceError: msg });
+      get().showToast(`选择文件夹失败：${msg}`);
     }
   },
 
-  openWorkspace: async (rootPath: string) => {
-    set({ loadingWorkspace: true });
+  openWorkspace: async (rootPath: string, opts?: { silent?: boolean }) => {
+    set({ loadingWorkspace: true, workspaceError: null });
     try {
       const res = await window.learningAssist.workspace.open(rootPath);
       hydrateResult(set, res, get().settings);
@@ -513,6 +527,14 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       set({ appInfo: info });
       await get().loadPlanner();
       get().showToast(`已打开工作区：${res.rootPath}`);
+      return true;
+    } catch (err) {
+      const msg = formatIpcError(err);
+      set({ workspaceError: opts?.silent ? null : msg });
+      if (!opts?.silent) {
+        get().showToast(msg);
+      }
+      return false;
     } finally {
       set({ loadingWorkspace: false });
     }
@@ -537,6 +559,8 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       workspaceRoot: null,
       tree: [],
       tagsByFile: {},
+      indexingWorkspace: false,
+      workspaceError: null,
       themeId: s.appearance.themeId,
       customCanvasColor: s.appearance.customCanvasColor,
       density: s.appearance.density,
@@ -561,7 +585,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   createSampleWorkspace: async () => {
-    set({ loadingWorkspace: true });
+    set({ loadingWorkspace: true, workspaceError: null });
     try {
       const res = await window.learningAssist.workspace.createSample();
       if (res) {
@@ -571,10 +595,26 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         await get().loadPlanner();
         get().showToast('已生成并打开示例学习工作区！');
       }
+    } catch (err) {
+      const msg = formatIpcError(err);
+      set({ workspaceError: msg });
+      get().showToast(`创建示例工作区失败：${msg}`);
     } finally {
       set({ loadingWorkspace: false });
     }
   },
+
+  removeRecentWorkspace: async (rootPath: string) => {
+    try {
+      const info = await window.learningAssist.workspace.removeRecent(rootPath);
+      set({ appInfo: info });
+    } catch (err) {
+      get().showToast(`移除记录失败：${formatIpcError(err)}`);
+    }
+  },
+
+  setIndexingWorkspace: (val: boolean) => set({ indexingWorkspace: val }),
+  clearWorkspaceError: () => set({ workspaceError: null }),
 
   refreshTree: async () => {
     if (!get().workspaceRoot) return;

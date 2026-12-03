@@ -24,7 +24,7 @@ import type {
   UpdateProjectInput,
   UpdateTaskInput
 } from '../../src/types/ipc.js';
-import { ensureMetaDirs, resolveSafePath, toPosixRel } from './fileService.js';
+import { ensureMetaDirs, resolveSafePath, shouldIgnoreEntryName, toPosixRel } from './fileService.js';
 import { extractOfficeSearchText } from './toolchainService.js';
 
 type SqliteStatement = {
@@ -43,7 +43,6 @@ const DBConstructor = ((sqlite as unknown as Record<string, unknown>).Database ?
   (sqlite as unknown as Record<string, unknown>).DatabaseSync) as new (filePath: string) => SqliteDB;
 
 const TEXT_EXTS = new Set(['md', 'markdown', 'tex', 'txt', 'json', 'yaml', 'yml', 'csv']);
-const IGNORED_DIRS = new Set(['.learningAssist', '.git', 'node_modules']);
 
 function escapeFtsPhrase(query: string): string {
   return `"${query.replace(/"/g, '""')}"`;
@@ -258,7 +257,11 @@ export class DbService {
     }
   }
 
-  async reindexAll(workspaceRoot?: string, force = false): Promise<number> {
+  async reindexAll(
+    workspaceRoot?: string,
+    force = false,
+    shouldCancel?: () => boolean
+  ): Promise<number> {
     const root = workspaceRoot ?? this.workspaceRoot;
     if (!root) throw new Error('Workspace root is not set');
     const db = this.getDb();
@@ -274,15 +277,26 @@ export class DbService {
     }
 
     const toUpsert: Array<{ relPath: string; size: number; mtimeMs: number }> = [];
+    const MAX_DEPTH = 12;
+    const MAX_FILES = 15000;
 
-    const walk = async (relDir: string): Promise<void> => {
+    const walk = async (relDir: string, depth: number): Promise<void> => {
+      if (shouldCancel?.() || depth > MAX_DEPTH || foundPaths.size >= MAX_FILES) return;
       const absDir = resolveSafePath(root, relDir);
-      const entries = await fs.readdir(absDir, { withFileTypes: true });
+      let entries;
+      try {
+        entries = await fs.readdir(absDir, { withFileTypes: true });
+      } catch {
+        // Skip unreadable or vanished directory
+        return;
+      }
+
       for (const entry of entries) {
-        if (IGNORED_DIRS.has(entry.name)) continue;
+        if (shouldCancel?.() || foundPaths.size >= MAX_FILES) return;
+        if (shouldIgnoreEntryName(entry.name)) continue;
         const childRel = toPosixRel(relDir ? path.posix.join(relDir, entry.name) : entry.name);
         if (entry.isDirectory()) {
-          await walk(childRel);
+          await walk(childRel, depth + 1);
         } else if (entry.isFile()) {
           foundPaths.add(childRel);
           if (force) {
@@ -300,13 +314,14 @@ export class DbService {
               toUpsert.push({ relPath: childRel, size: stat.size, mtimeMs: stat.mtimeMs });
             }
           } catch {
-            // Skip vanished file
+            // Skip vanished or permission-denied file
           }
         }
       }
     };
 
-    await walk('');
+    await walk('', 0);
+    if (shouldCancel?.()) return foundPaths.size;
 
     const deletedPaths: string[] = [];
     for (const relPath of existingMeta.keys()) {
@@ -316,6 +331,7 @@ export class DbService {
     }
 
     if (deletedPaths.length > 0) {
+      if (shouldCancel?.()) return foundPaths.size;
       db.exec('BEGIN');
       try {
         for (const relPath of deletedPaths) {
@@ -331,10 +347,12 @@ export class DbService {
     // Extract & write changed files in batches wrapped in transactions
     const BATCH_SIZE = 40;
     for (let i = 0; i < toUpsert.length; i += BATCH_SIZE) {
+      if (shouldCancel?.()) return foundPaths.size;
       const slice = toUpsert.slice(i, i + BATCH_SIZE);
       const prepared = await Promise.all(
         slice.map((item) => this.prepareFileIndexRecord(root, item.relPath))
       );
+      if (shouldCancel?.()) return foundPaths.size;
       db.exec('BEGIN');
       try {
         for (const rec of prepared) {

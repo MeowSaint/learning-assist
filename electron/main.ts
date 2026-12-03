@@ -78,6 +78,7 @@ const dbService = new DbService();
 let mainWindow: BrowserWindow | null = null;
 let currentWorkspaceRoot: string | null = null;
 let workspaceWatcher: FSWatcher | null = null;
+let workspaceOpenToken = 0;
 let cachedSettings: AppSettings = DEFAULT_APP_SETTINGS;
 let secretStore: SecretStore;
 let aiService: AiService;
@@ -129,9 +130,42 @@ async function clearLastWorkspace(): Promise<void> {
   );
 }
 
+async function removeRecentWorkspace(rootPath: string): Promise<AppInfo> {
+  const target = path.resolve(rootPath);
+  const info = await readAppInfo();
+  const nextRecent = info.recentWorkspaces.filter((p) => path.resolve(p) !== target);
+  const nextLast =
+    info.lastWorkspacePath && path.resolve(info.lastWorkspacePath) === target
+      ? null
+      : info.lastWorkspacePath;
+  await fs.mkdir(path.dirname(getAppConfigPath()), { recursive: true });
+  await fs.writeFile(
+    getAppConfigPath(),
+    JSON.stringify({ lastWorkspacePath: nextLast, recentWorkspaces: nextRecent }, null, 2),
+    'utf8'
+  );
+  return { lastWorkspacePath: nextLast, recentWorkspaces: nextRecent };
+}
+
+function normalizeUserFolderInput(rawPath: string): string {
+  let trimmed = (rawPath || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
 async function closeWorkspaceInternal(): Promise<void> {
+  workspaceOpenToken += 1;
   if (workspaceWatcher) {
-    await workspaceWatcher.close();
+    try {
+      await workspaceWatcher.close();
+    } catch {
+      // Ignore watcher close errors
+    }
     workspaceWatcher = null;
   }
   dbService.close();
@@ -146,21 +180,66 @@ function requireWorkspaceRoot(): string {
   return currentWorkspaceRoot;
 }
 
-async function openWorkspaceInternal(rootPath: string): Promise<WorkspaceOpenResult> {
-  const resolved = path.resolve(rootPath);
-  const stat = await fs.stat(resolved);
-  if (!stat.isDirectory()) {
-    throw new Error(`Not a directory: ${resolved}`);
+async function openWorkspaceInternal(
+  rawPath: string,
+  options?: { waitForIndex?: boolean }
+): Promise<WorkspaceOpenResult> {
+  const cleaned = normalizeUserFolderInput(rawPath);
+  if (!cleaned) {
+    throw new Error('请输入有效的本地文件夹路径');
   }
 
+  let resolved = path.resolve(cleaned);
+  let stat;
+  try {
+    stat = await fs.stat(resolved);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code;
+    if (code === 'ENOENT') {
+      throw new Error(`路径不存在：${resolved}`);
+    }
+    if (code === 'EACCES' || code === 'EPERM') {
+      throw new Error(`无权限访问该路径：${resolved}`);
+    }
+    throw new Error(`无法打开路径：${resolved}`);
+  }
+
+  if (stat.isFile()) {
+    resolved = path.dirname(resolved);
+    try {
+      stat = await fs.stat(resolved);
+    } catch {
+      throw new Error(`无法访问所在目录：${resolved}`);
+    }
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`该路径不是有效的文件夹：${resolved}`);
+  }
+
+  workspaceOpenToken += 1;
+  const myToken = workspaceOpenToken;
+
   if (workspaceWatcher) {
-    await workspaceWatcher.close();
+    try {
+      await workspaceWatcher.close();
+    } catch {
+      // Ignore watcher close errors
+    }
     workspaceWatcher = null;
   }
 
   currentWorkspaceRoot = resolved;
-  await dbService.openWorkspace(resolved);
-  await dbService.reindexAll(resolved);
+  try {
+    await dbService.openWorkspace(resolved);
+  } catch (err) {
+    currentWorkspaceRoot = null;
+    console.error('[workspace] db open failed:', err);
+    throw new Error(`无法在该目录初始化学习索引（可能为只读或无写入权限）：${resolved}`);
+  }
+
+  if (options?.waitForIndex) {
+    await dbService.reindexAll(resolved, false, () => workspaceOpenToken !== myToken);
+  }
 
   const appSettings = await loadAppSettings(getAppSettingsPath());
   const prefs = await loadWorkspacePrefs(resolved, appSettings);
@@ -193,8 +272,9 @@ async function openWorkspaceInternal(rootPath: string): Promise<WorkspaceOpenRes
         } else if (lastEvent.eventType === 'add' || lastEvent.eventType === 'change') {
           await dbService.upsertFile(resolved, lastEvent.relPath);
         } else {
-          await dbService.reindexAll(resolved);
+          await dbService.reindexAll(resolved, false, () => workspaceOpenToken !== myToken);
         }
+        if (workspaceOpenToken !== myToken || currentWorkspaceRoot !== resolved) return;
         const nextTree = await buildFileTree(resolved);
         const nextTags = dbService.getTagsMap();
         mainWindow?.webContents.send('workspace:fs-changed', {
@@ -208,6 +288,39 @@ async function openWorkspaceInternal(rootPath: string): Promise<WorkspaceOpenRes
       }
     }, 220);
   });
+
+  if (!options?.waitForIndex) {
+    void (async () => {
+      mainWindow?.webContents.send('workspace:index-status', { status: 'indexing' });
+      try {
+        const indexedCount = await dbService.reindexAll(
+          resolved,
+          false,
+          () => workspaceOpenToken !== myToken
+        );
+        if (workspaceOpenToken !== myToken || currentWorkspaceRoot !== resolved) return;
+        mainWindow?.webContents.send('workspace:index-status', {
+          status: 'done',
+          indexedCount
+        });
+        const refreshedTags = dbService.getTagsMap();
+        mainWindow?.webContents.send('workspace:fs-changed', {
+          eventType: 'change',
+          relPath: '',
+          tree,
+          tagsByFile: refreshedTags
+        });
+      } catch (err) {
+        if (workspaceOpenToken !== myToken || currentWorkspaceRoot !== resolved) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[workspace] background index error:', err);
+        mainWindow?.webContents.send('workspace:index-status', {
+          status: 'error',
+          message: msg
+        });
+      }
+    })();
+  }
 
   return {
     rootPath: resolved,
@@ -273,15 +386,41 @@ function registerIpcHandlers(): void {
 
   ipcMain.handle('workspace:getAppInfo', () => readAppInfo());
   ipcMain.handle('workspace:pickDirectory', async () => {
-    const res = await dialog.showOpenDialog(mainWindow ?? undefined!, {
+    let defaultPath: string | undefined;
+    if (currentWorkspaceRoot) {
+      defaultPath = path.dirname(currentWorkspaceRoot);
+    } else {
+      const info = await readAppInfo();
+      for (const candidate of info.recentWorkspaces) {
+        const parentDir = path.dirname(candidate);
+        try {
+          await fs.access(parentDir);
+          defaultPath = parentDir;
+          break;
+        } catch {
+          // Try next recent workspace parent
+        }
+      }
+      if (!defaultPath) {
+        defaultPath = app.getPath('documents');
+      }
+    }
+
+    const opts: Electron.OpenDialogOptions = {
       properties: ['openDirectory', 'createDirectory'],
-      title: '选择学习工作区目录'
-    });
+      title: '选择本地学习目录',
+      buttonLabel: '打开此文件夹',
+      defaultPath
+    };
+    const res = mainWindow
+      ? await dialog.showOpenDialog(mainWindow, opts)
+      : await dialog.showOpenDialog(opts);
     if (res.canceled || res.filePaths.length === 0) return null;
     return res.filePaths[0];
   });
   ipcMain.handle('workspace:open', (_e, rootPath: string) => openWorkspaceInternal(rootPath));
   ipcMain.handle('workspace:close', () => closeWorkspaceInternal());
+  ipcMain.handle('workspace:removeRecent', (_e, rootPath: string) => removeRecentWorkspace(rootPath));
   ipcMain.handle('workspace:createSample', async (_e, targetDir?: string) => {
     let dir = targetDir;
     if (!dir) {
@@ -294,7 +433,7 @@ function registerIpcHandlers(): void {
       dir = !res.canceled && res.filePaths[0] ? res.filePaths[0] : defaultParent;
     }
     await createSampleWorkspace(dir);
-    const result = await openWorkspaceInternal(dir);
+    const result = await openWorkspaceInternal(dir, { waitForIndex: true });
     // Attach helpful initial tags for sample files
     dbService.setFileTags('01_线性代数强化/notes/特征值笔记.md', ['线性代数', '高频考点']);
     dbService.setFileTags('01_线性代数强化/notes/正交对角化证明.tex', ['LaTeX', '线性代数']);

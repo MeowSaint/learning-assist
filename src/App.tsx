@@ -30,6 +30,9 @@ export const App: React.FC = () => {
     commandPaletteOpen,
     initApp,
     applyFsChange,
+    setIndexingWorkspace,
+    openDirectoryDialog,
+    showToast,
     handleAiStreamChunk,
     setLeftSidebarWidth,
     setRightSidebarWidth,
@@ -49,6 +52,9 @@ export const App: React.FC = () => {
       commandPaletteOpen: s.commandPaletteOpen,
       initApp: s.initApp,
       applyFsChange: s.applyFsChange,
+      setIndexingWorkspace: s.setIndexingWorkspace,
+      openDirectoryDialog: s.openDirectoryDialog,
+      showToast: s.showToast,
       handleAiStreamChunk: s.handleAiStreamChunk,
       setLeftSidebarWidth: s.setLeftSidebarWidth,
       setRightSidebarWidth: s.setRightSidebarWidth,
@@ -63,18 +69,28 @@ export const App: React.FC = () => {
     const unsubFs = window.learningAssist.workspace.onFsChanged((ev) => {
       applyFsChange(ev.tree, ev.tagsByFile);
     });
+    const unsubIdx = window.learningAssist.workspace.onIndexStatus((ev) => {
+      setIndexingWorkspace(ev.status === 'indexing');
+      if (ev.status === 'error' && ev.message) {
+        showToast(`后台索引警告：${ev.message}`);
+      }
+    });
     const unsubAi = window.learningAssist.ai.onStreamChunk(handleAiStreamChunk);
 
     return () => {
       unsubFs();
+      unsubIdx();
       unsubAi();
     };
-  }, [initApp, applyFsChange, handleAiStreamChunk]);
+  }, [initApp, applyFsChange, setIndexingWorkspace, showToast, handleAiStreamChunk]);
 
-  // Global keyboard shortcuts (Ctrl+K / Ctrl+P / Ctrl+, / F11 / Esc)
+  // Global keyboard shortcuts (Ctrl+O / Ctrl+K / Ctrl+P / Ctrl+, / F11 / Esc)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'p')) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        void openDirectoryDialog();
+      } else if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === 'k' || e.key.toLowerCase() === 'p')) {
         e.preventDefault();
         setCommandPaletteOpen(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key === ',') {
@@ -91,7 +107,14 @@ export const App: React.FC = () => {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [zenMode, settingsModalOpen, setCommandPaletteOpen, setSettingsModalOpen, toggleZenMode]);
+  }, [
+    zenMode,
+    settingsModalOpen,
+    openDirectoryDialog,
+    setCommandPaletteOpen,
+    setSettingsModalOpen,
+    toggleZenMode
+  ]);
 
   return (
     <div

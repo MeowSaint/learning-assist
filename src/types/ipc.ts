@@ -432,6 +432,12 @@ export interface FsChangeEvent {
   tagsByFile: Record<string, string[]>;
 }
 
+export interface WorkspaceIndexStatusEvent {
+  status: 'indexing' | 'done' | 'error';
+  indexedCount?: number;
+  message?: string;
+}
+
 export interface LearningAssistAPI {
   window: {
     minimize: () => Promise<void>;
@@ -446,9 +452,11 @@ export interface LearningAssistAPI {
     open: (rootPath: string) => Promise<WorkspaceOpenResult>;
     close: () => Promise<void>;
     createSample: (targetDir?: string) => Promise<WorkspaceOpenResult | null>;
+    removeRecent: (rootPath: string) => Promise<AppInfo>;
     getTree: () => Promise<FileNode[]>;
     savePrefs: (prefs: WorkspacePrefs) => Promise<void>;
     onFsChanged: (cb: (payload: FsChangeEvent) => void) => () => void;
+    onIndexStatus: (cb: (payload: WorkspaceIndexStatusEvent) => void) => () => void;
   };
   fs: {
     readText: (relPath: string) => Promise<string>;
@@ -530,6 +538,9 @@ export interface LearningAssistAPI {
     startStream: (request: AiChatRequest) => Promise<void>;
     abortStream: (requestId: string) => Promise<void>;
     onStreamChunk: (cb: (chunk: AiStreamChunk) => void) => () => void;
+  };
+  utils: {
+    getPathForFile: (file: File) => string;
   };
 }
 

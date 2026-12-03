@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AiChatRequest,
   AiProviderId,
@@ -15,6 +15,7 @@ import type {
   UpdateMilestoneInput,
   UpdateProjectInput,
   UpdateTaskInput,
+  WorkspaceIndexStatusEvent,
   WorkspacePrefs
 } from '../src/types/ipc.js';
 
@@ -36,12 +37,18 @@ const api: LearningAssistAPI = {
     open: (rootPath: string) => ipcRenderer.invoke('workspace:open', rootPath),
     close: () => ipcRenderer.invoke('workspace:close'),
     createSample: (targetDir?: string) => ipcRenderer.invoke('workspace:createSample', targetDir),
+    removeRecent: (rootPath: string) => ipcRenderer.invoke('workspace:removeRecent', rootPath),
     getTree: () => ipcRenderer.invoke('workspace:getTree'),
     savePrefs: (prefs: WorkspacePrefs) => ipcRenderer.invoke('workspace:savePrefs', prefs),
     onFsChanged: (cb) => {
       const listener = (_event: Electron.IpcRendererEvent, payload: FsChangeEvent) => cb(payload);
       ipcRenderer.on('workspace:fs-changed', listener);
       return () => ipcRenderer.removeListener('workspace:fs-changed', listener);
+    },
+    onIndexStatus: (cb) => {
+      const listener = (_event: Electron.IpcRendererEvent, payload: WorkspaceIndexStatusEvent) => cb(payload);
+      ipcRenderer.on('workspace:index-status', listener);
+      return () => ipcRenderer.removeListener('workspace:index-status', listener);
     }
   },
   fs: {
@@ -126,6 +133,15 @@ const api: LearningAssistAPI = {
       const listener = (_e: Electron.IpcRendererEvent, chunk: AiStreamChunk) => cb(chunk);
       ipcRenderer.on('ai:stream-chunk', listener);
       return () => ipcRenderer.removeListener('ai:stream-chunk', listener);
+    }
+  },
+  utils: {
+    getPathForFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return '';
+      }
     }
   }
 };

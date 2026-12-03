@@ -206,6 +206,7 @@ export const StatusBar: React.FC = () => {
     aiActiveProvider,
     aiModelLabel,
     aiStreaming,
+    indexingWorkspace,
     setVimEnabled,
     openPlanner,
     setRightTab
@@ -226,6 +227,7 @@ export const StatusBar: React.FC = () => {
             ? `Magpie · ${s.settings.ai.magpieModel || '网关'}`
             : s.settings.ai.deepseekModel,
         aiStreaming: Boolean(s.aiStreamingRequestId),
+        indexingWorkspace: s.indexingWorkspace,
         setVimEnabled: s.setVimEnabled,
         openPlanner: s.openPlanner,
         setRightTab: s.setRightTab
@@ -256,6 +258,24 @@ export const StatusBar: React.FC = () => {
             <strong style={{ color: 'var(--text)' }}>{activeFileName}</strong>
           </span>
         </span>
+
+        {indexingWorkspace && (
+          <span
+            title="正在后台扫描并更新 FTS5 全文检索索引，可直接浏览或编辑文件"
+            className="flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] text-[10.5px] shrink-0"
+            style={{
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              border: '1px solid var(--border)'
+            }}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full animate-pulse shrink-0"
+              style={{ background: 'var(--accent)' }}
+            />
+            <span>后台索引中...</span>
+          </span>
+        )}
 
         {activeFile && !isPlanner && !activeFile.toLowerCase().endsWith('.pdf') && (
           <CursorStatusBadge />
