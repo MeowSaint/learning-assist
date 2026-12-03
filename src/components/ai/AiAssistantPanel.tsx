@@ -13,14 +13,17 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   BROWSER_TAB_ID,
   PLANNER_TAB_ID,
-  useWorkspaceStore
+  useWorkspaceStore,
+  type AiChatMessage
 } from '../../stores/useWorkspaceStore';
 import type { AiProviderId } from '../../types/ipc';
 import { createMarkdownRenderer } from '../../utils/markdown';
 import { calculateProjectProgress } from '../../utils/progressEngine';
+import type MarkdownIt from 'markdown-it';
 
 const PROMPT_TEMPLATES: Array<{
   id: string;
@@ -54,6 +57,146 @@ const PROMPT_TEMPLATES: Array<{
   }
 ];
 
+interface AiMessageItemProps {
+  msg: AiChatMessage;
+  isStreamingThis: boolean;
+  md: MarkdownIt;
+  onInsertQuote: (text: string) => void;
+  onCopy: (text: string) => void;
+}
+
+const AiMessageItem: React.FC<AiMessageItemProps> = React.memo(
+  ({ msg, isStreamingThis, md, onInsertQuote, onCopy }) => {
+    const [reasoningOpenManual, setReasoningOpenManual] = useState<boolean | null>(null);
+    const isUser = msg.role === 'user';
+    const hasReasoning = Boolean(msg.reasoning?.trim());
+    const reasoningOpen =
+      reasoningOpenManual ?? (isStreamingThis && !msg.content);
+
+    const renderedHtml = useMemo(() => {
+      if (isUser || !msg.content) return '';
+      return md.render(msg.content);
+    }, [isUser, msg.content, md]);
+
+    return (
+      <div
+        className="p-2.5 rounded-[10px] flex flex-col gap-1.5"
+        style={{
+          background: isUser ? 'var(--accent-soft)' : 'var(--surface-alt)',
+          border: `1px solid ${isUser ? 'var(--accent)' : 'var(--border)'}`
+        }}
+      >
+        <div
+          className="flex items-center justify-between text-[10.5px]"
+          style={{ color: 'var(--text-soft)' }}
+        >
+          <span
+            className="font-semibold"
+            style={{ color: isUser ? 'var(--accent)' : 'var(--text-muted)' }}
+          >
+            {isUser
+              ? '你'
+              : `${msg.provider === 'magpie' ? 'Magpie' : 'DeepSeek'} · ${msg.model ?? ''}`}
+          </span>
+          {msg.contextLabels && msg.contextLabels.length > 0 && (
+            <span className="truncate max-w-[140px]" title={msg.contextLabels.join(', ')}>
+              +{msg.contextLabels.length} 上下文
+            </span>
+          )}
+        </div>
+
+        {hasReasoning && (
+          <div
+            className="rounded-[8px] px-2.5 py-1.5 text-[11px]"
+            style={{
+              background: 'var(--surface)',
+              border: '1px solid var(--border)'
+            }}
+          >
+            <button
+              onClick={() => setReasoningOpenManual(!reasoningOpen)}
+              className="flex items-center gap-1 w-full text-left font-semibold cursor-pointer border-none bg-transparent p-0"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              {reasoningOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              <span>深度思考过程 ({msg.reasoning!.length} 字)</span>
+            </button>
+            {reasoningOpen && (
+              <div
+                className="mt-1.5 whitespace-pre-wrap leading-relaxed"
+                style={{ color: 'var(--text-soft)' }}
+              >
+                {msg.reasoning}
+              </div>
+            )}
+          </div>
+        )}
+
+        {isUser ? (
+          <div
+            className="text-[12.5px] whitespace-pre-wrap leading-relaxed"
+            style={{ color: 'var(--text)' }}
+          >
+            {msg.content}
+          </div>
+        ) : msg.error ? (
+          <div className="text-[12px]" style={{ color: '#dc2626' }}>
+            请求失败：{msg.error}
+          </div>
+        ) : msg.content ? (
+          <div
+            className="md-preview text-[12.5px] leading-relaxed overflow-x-auto"
+            dangerouslySetInnerHTML={{ __html: renderedHtml }}
+          />
+        ) : isStreamingThis ? (
+          <div className="text-[12px] animate-pulse" style={{ color: 'var(--text-soft)' }}>
+            正在思考并生成回答...
+          </div>
+        ) : null}
+
+        {!isUser && msg.content && !isStreamingThis && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 mt-0.5 text-[10.5px]"
+            style={{ borderTop: '1px solid var(--border)', color: 'var(--text-soft)' }}
+          >
+            <div className="flex items-center gap-1">
+              <button
+                onClick={() => onInsertQuote(`\n${msg.content}\n`)}
+                title="将 AI 回答插入当前笔记光标位置"
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer border-none"
+                style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
+              >
+                <FilePlus2 size={10} />
+                <span>插入笔记</span>
+              </button>
+              <button
+                onClick={() => onCopy(msg.content)}
+                className="flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer border-none"
+                style={{ background: 'var(--surface)', color: 'var(--text-muted)' }}
+              >
+                <Copy size={10} />
+                <span>复制</span>
+              </button>
+            </div>
+
+            {msg.usage && (
+              <span className="font-mono text-[10px]">
+                In {msg.usage.promptTokens} / Out {msg.usage.completionTokens}
+                {msg.usage.cacheHitTokens !== undefined && msg.usage.cacheHitTokens > 0
+                  ? ` · 命中 ${msg.usage.cacheHitTokens}`
+                  : ''}
+                {msg.usage.estimatedCostCny !== undefined
+                  ? ` · ≈¥${msg.usage.estimatedCostCny.toFixed(4)}`
+                  : ''}
+              </span>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+);
+
 export const AiAssistantPanel: React.FC = () => {
   const {
     settings,
@@ -83,14 +226,43 @@ export const AiAssistantPanel: React.FC = () => {
     clearAiChat,
     insertQuoteIntoNote,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      panes: s.panes,
+      activePane: s.activePane,
+      liveNoteContents: s.liveNoteContents,
+      annotationsByPdf: s.annotationsByPdf,
+      plannerSnapshot: s.plannerSnapshot,
+      activeProjectId: s.activeProjectId,
+      aiSecretStatus: s.aiSecretStatus,
+      aiHealth: s.aiHealth,
+      aiModels: s.aiModels,
+      aiMessages: s.aiMessages,
+      aiStreamingRequestId: s.aiStreamingRequestId,
+      aiSelectionContext: s.aiSelectionContext,
+      aiDraftPrompt: s.aiDraftPrompt,
+      browserTabs: s.browserTabs,
+      updateSettings: s.updateSettings,
+      setSettingsModalOpen: s.setSettingsModalOpen,
+      refreshAiStatus: s.refreshAiStatus,
+      checkAiHealth: s.checkAiHealth,
+      refreshAiModels: s.refreshAiModels,
+      setAiSelectionContext: s.setAiSelectionContext,
+      setAiDraftPrompt: s.setAiDraftPrompt,
+      sendAiMessage: s.sendAiMessage,
+      abortAiMessage: s.abortAiMessage,
+      clearAiChat: s.clearAiChat,
+      insertQuoteIntoNote: s.insertQuoteIntoNote,
+      showToast: s.showToast
+    }))
+  );
 
   const [input, setInput] = useState('');
   const [useNoteCtx, setUseNoteCtx] = useState(true);
   const [usePdfCtx, setUsePdfCtx] = useState(true);
   const [useBrowserCtx, setUseBrowserCtx] = useState(true);
   const [useProjectCtx, setUseProjectCtx] = useState(false);
-  const [expandedReasoning, setExpandedReasoning] = useState<Record<string, boolean>>({});
 
   const feedRef = useRef<HTMLDivElement | null>(null);
   const provider = settings.ai.activeProvider;
@@ -442,125 +614,19 @@ export const AiAssistantPanel: React.FC = () => {
             </div>
           </div>
         ) : (
-          aiMessages.map((msg) => {
-            const isUser = msg.role === 'user';
-            const hasReasoning = Boolean(msg.reasoning?.trim());
-            const isStreamingThis = aiStreamingRequestId === msg.id;
-            const reasoningOpen =
-              expandedReasoning[msg.id] ?? (isStreamingThis && !msg.content);
-
-            return (
-              <div
-                key={msg.id}
-                className="p-2.5 rounded-[10px] flex flex-col gap-1.5"
-                style={{
-                  background: isUser ? 'var(--accent-soft)' : 'var(--surface-alt)',
-                  border: `1px solid ${isUser ? 'var(--accent)' : 'var(--border)'}`
-                }}
-              >
-                <div className="flex items-center justify-between text-[10.5px]" style={{ color: 'var(--text-soft)' }}>
-                  <span className="font-semibold" style={{ color: isUser ? 'var(--accent)' : 'var(--text-muted)' }}>
-                    {isUser ? '你' : `${msg.provider === 'magpie' ? 'Magpie' : 'DeepSeek'} · ${msg.model ?? ''}`}
-                  </span>
-                  {msg.contextLabels && msg.contextLabels.length > 0 && (
-                    <span className="truncate max-w-[140px]" title={msg.contextLabels.join(', ')}>
-                      +{msg.contextLabels.length} 上下文
-                    </span>
-                  )}
-                </div>
-
-                {hasReasoning && (
-                  <div
-                    className="rounded-[8px] px-2.5 py-1.5 text-[11px]"
-                    style={{
-                      background: 'var(--surface)',
-                      border: '1px solid var(--border)'
-                    }}
-                  >
-                    <button
-                      onClick={() =>
-                        setExpandedReasoning((prev) => ({ ...prev, [msg.id]: !reasoningOpen }))
-                      }
-                      className="flex items-center gap-1 w-full text-left font-semibold cursor-pointer border-none bg-transparent p-0"
-                      style={{ color: 'var(--text-muted)' }}
-                    >
-                      {reasoningOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                      <span>深度思考过程 ({msg.reasoning!.length} 字)</span>
-                    </button>
-                    {reasoningOpen && (
-                      <div
-                        className="mt-1.5 whitespace-pre-wrap leading-relaxed"
-                        style={{ color: 'var(--text-soft)' }}
-                      >
-                        {msg.reasoning}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {isUser ? (
-                  <div className="text-[12.5px] whitespace-pre-wrap leading-relaxed" style={{ color: 'var(--text)' }}>
-                    {msg.content}
-                  </div>
-                ) : msg.error ? (
-                  <div className="text-[12px]" style={{ color: '#dc2626' }}>
-                    请求失败：{msg.error}
-                  </div>
-                ) : msg.content ? (
-                  <div
-                    className="md-preview text-[12.5px] leading-relaxed overflow-x-auto"
-                    dangerouslySetInnerHTML={{ __html: md.render(msg.content) }}
-                  />
-                ) : isStreamingThis ? (
-                  <div className="text-[12px] animate-pulse" style={{ color: 'var(--text-soft)' }}>
-                    正在思考并生成回答...
-                  </div>
-                ) : null}
-
-                {!isUser && msg.content && !isStreamingThis && (
-                  <div
-                    className="flex flex-wrap items-center justify-between gap-1.5 pt-1.5 mt-0.5 text-[10.5px]"
-                    style={{ borderTop: '1px solid var(--border)', color: 'var(--text-soft)' }}
-                  >
-                    <div className="flex items-center gap-1">
-                      <button
-                        onClick={() => insertQuoteIntoNote(`\n${msg.content}\n`)}
-                        title="将 AI 回答插入当前笔记光标位置"
-                        className="flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer border-none"
-                        style={{ background: 'var(--accent-soft)', color: 'var(--accent)' }}
-                      >
-                        <FilePlus2 size={10} />
-                        <span>插入笔记</span>
-                      </button>
-                      <button
-                        onClick={() => {
-                          void navigator.clipboard.writeText(msg.content);
-                          showToast('已复制回答内容');
-                        }}
-                        className="flex items-center gap-1 px-1.5 py-0.5 rounded cursor-pointer border-none"
-                        style={{ background: 'var(--surface)', color: 'var(--text-muted)' }}
-                      >
-                        <Copy size={10} />
-                        <span>复制</span>
-                      </button>
-                    </div>
-
-                    {msg.usage && (
-                      <span className="font-mono text-[10px]">
-                        In {msg.usage.promptTokens} / Out {msg.usage.completionTokens}
-                        {msg.usage.cacheHitTokens !== undefined && msg.usage.cacheHitTokens > 0
-                          ? ` · 命中 ${msg.usage.cacheHitTokens}`
-                          : ''}
-                        {msg.usage.estimatedCostCny !== undefined
-                          ? ` · ≈¥${msg.usage.estimatedCostCny.toFixed(4)}`
-                          : ''}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })
+          aiMessages.map((msg) => (
+            <AiMessageItem
+              key={msg.id}
+              msg={msg}
+              isStreamingThis={aiStreamingRequestId === msg.id}
+              md={md}
+              onInsertQuote={insertQuoteIntoNote}
+              onCopy={(text) => {
+                void navigator.clipboard.writeText(text);
+                showToast('已复制回答内容');
+              }}
+            />
+          ))
         )}
       </div>
 

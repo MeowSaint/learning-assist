@@ -77,6 +77,21 @@ async function run() {
   const count = await db.reindexAll(vault);
   assert.ok(count >= 3, 'Indexed at least 3 sample files');
 
+  // Verify incremental reindex skips unchanged files and detects modifications/force
+  const incrCount = await db.reindexAll(vault, false);
+  assert.equal(incrCount, count, 'Incremental reindex preserves total file count');
+  const incrTarget = path.join(vault, '01_线性代数强化', 'notes', '快速入门指南.md');
+  const origGuide = fs.readFileSync(incrTarget, 'utf8');
+  fs.writeFileSync(incrTarget, origGuide + '\\nINCREMENTAL_INDEX_PROBE_TOKEN\\n', 'utf8');
+  await db.reindexAll(vault, false);
+  assert.ok(
+    db.search('INCREMENTAL_INDEX_PROBE_TOKEN').some((h) => h.relPath.endsWith('快速入门指南.md')),
+    'Incremental reindex detected modified file'
+  );
+  fs.writeFileSync(incrTarget, origGuide, 'utf8');
+  await db.reindexAll(vault, true);
+  assert.equal(db.search('INCREMENTAL_INDEX_PROBE_TOKEN').length, 0, 'Force reindex cleaned up old token');
+
   const cjkHits = db.search('正交对角化');
   assert.ok(cjkHits.some((h) => h.relPath.endsWith('特征值笔记.md')), 'CJK FTS5 search hit');
 

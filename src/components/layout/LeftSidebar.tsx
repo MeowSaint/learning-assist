@@ -18,6 +18,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   BROWSER_TAB_ID,
   PLANNER_TAB_ID,
@@ -64,8 +65,7 @@ export const LeftSidebar: React.FC = () => {
     settings,
     leftTab,
     leftSidebarWidth,
-    activePane,
-    panes,
+    rawActiveTab,
     plannerSnapshot,
     activeProjectId,
     setLeftTab,
@@ -80,7 +80,31 @@ export const LeftSidebar: React.FC = () => {
     removeOpenPath,
     setFileTags,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      workspaceRoot: s.workspaceRoot,
+      tree: s.tree,
+      tagsByFile: s.tagsByFile,
+      settings: s.settings,
+      leftTab: s.leftTab,
+      leftSidebarWidth: s.leftSidebarWidth,
+      rawActiveTab: s.panes[s.activePane].activeTab,
+      plannerSnapshot: s.plannerSnapshot,
+      activeProjectId: s.activeProjectId,
+      setLeftTab: s.setLeftTab,
+      toggleLeftCollapsed: s.toggleLeftCollapsed,
+      openFile: s.openFile,
+      openPlanner: s.openPlanner,
+      openTaskWorkspace: s.openTaskWorkspace,
+      setActiveProjectId: s.setActiveProjectId,
+      updateTask: s.updateTask,
+      refreshTree: s.refreshTree,
+      renameOpenPaths: s.renameOpenPaths,
+      removeOpenPath: s.removeOpenPath,
+      setFileTags: s.setFileTags,
+      showToast: s.showToast
+    }))
+  );
 
   const [filterText, setFilterText] = useState('');
   const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
@@ -114,7 +138,6 @@ export const LeftSidebar: React.FC = () => {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [taggedFiles, setTaggedFiles] = useState<string[]>([]);
 
-  const rawActiveTab = panes[activePane].activeTab;
   const activeFile =
     rawActiveTab === PLANNER_TAB_ID || rawActiveTab === BROWSER_TAB_ID ? null : rawActiveTab;
 
@@ -128,18 +151,18 @@ export const LeftSidebar: React.FC = () => {
 
   const projectTasks = useMemo(
     () =>
-      activeProject
+      leftTab === 'planner' && activeProject
         ? plannerSnapshot.tasks.filter((t) => t.projectId === activeProject.id)
         : [],
-    [plannerSnapshot.tasks, activeProject]
+    [leftTab, plannerSnapshot.tasks, activeProject]
   );
 
   const projectReport = useMemo(() => {
-    if (!activeProject) return null;
+    if (leftTab !== 'planner' || !activeProject) return null;
     const ms = plannerSnapshot.milestones.filter((m) => m.projectId === activeProject.id);
     const ss = plannerSnapshot.sessions.filter((s) => s.projectId === activeProject.id);
     return calculateProjectProgress(activeProject, ms, projectTasks, ss);
-  }, [activeProject, plannerSnapshot.milestones, plannerSnapshot.sessions, projectTasks]);
+  }, [leftTab, activeProject, plannerSnapshot.milestones, plannerSnapshot.sessions, projectTasks]);
 
   const healthBadgeMeta: Record<ProgressHealthGrade, { label: string; color: string; bg: string }> = {
     ahead: { label: '超前', color: 'var(--green)', bg: 'var(--green-soft)' },

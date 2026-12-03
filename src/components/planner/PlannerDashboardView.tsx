@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { Activity, CalendarClock, PlusCircle, Sparkles } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type { StudyMilestone, StudyProject, StudySession, StudyTask } from '../../types/ipc';
 import { calculateProjectProgress, getTodayStr } from '../../utils/progressEngine';
@@ -18,7 +19,15 @@ export const PlannerDashboardView: React.FC<PlannerDashboardViewProps> = ({
   sessions
 }) => {
   const { rescheduleOverdue, rebalanceByVelocity, logStudySession, openTaskWorkspace, showToast } =
-    useWorkspaceStore();
+    useWorkspaceStore(
+      useShallow((s) => ({
+        rescheduleOverdue: s.rescheduleOverdue,
+        rebalanceByVelocity: s.rebalanceByVelocity,
+        logStudySession: s.logStudySession,
+        openTaskWorkspace: s.openTaskWorkspace,
+        showToast: s.showToast
+      }))
+    );
 
   const [chartKind, setChartKind] = useState<'burnup' | 'burndown'>('burnup');
   const [manualTaskId, setManualTaskId] = useState<string>(tasks[0]?.id ?? '');

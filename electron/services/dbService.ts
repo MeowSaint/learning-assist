@@ -278,11 +278,22 @@ export class DbService {
     }
   }
 
-  async reindexAll(workspaceRoot?: string): Promise<number> {
+  async reindexAll(workspaceRoot?: string, force = false): Promise<number> {
     const root = workspaceRoot ?? this.workspaceRoot;
     if (!root) throw new Error('Workspace root is not set');
     const db = this.getDb();
     const foundPaths = new Set<string>();
+    const existingMeta = new Map<string, { mtimeMs: number; size: number }>();
+
+    const existingRows = db.prepare('SELECT rel_path, mtime_ms, size FROM files').all();
+    for (const row of existingRows) {
+      existingMeta.set(String(row.rel_path), {
+        mtimeMs: Number(row.mtime_ms),
+        size: Number(row.size)
+      });
+    }
+
+    const toUpsert: Array<{ relPath: string; size: number; mtimeMs: number }> = [];
 
     const walk = async (relDir: string): Promise<void> => {
       const absDir = resolveSafePath(root, relDir);
@@ -294,26 +305,82 @@ export class DbService {
           await walk(childRel);
         } else if (entry.isFile()) {
           foundPaths.add(childRel);
-          await this.upsertFile(root, childRel);
+          if (force) {
+            toUpsert.push({ relPath: childRel, size: -1, mtimeMs: -1 });
+            continue;
+          }
+          const prev = existingMeta.get(childRel);
+          if (!prev) {
+            toUpsert.push({ relPath: childRel, size: -1, mtimeMs: -1 });
+            continue;
+          }
+          try {
+            const stat = await fs.stat(resolveSafePath(root, childRel));
+            if (Math.abs(stat.mtimeMs - prev.mtimeMs) >= 1 || stat.size !== prev.size) {
+              toUpsert.push({ relPath: childRel, size: stat.size, mtimeMs: stat.mtimeMs });
+            }
+          } catch {
+            // Skip vanished file
+          }
         }
       }
     };
 
     await walk('');
 
-    const existing = db.prepare('SELECT rel_path FROM files').all();
-    for (const row of existing) {
-      const relPath = String(row.rel_path);
+    const deletedPaths: string[] = [];
+    for (const relPath of existingMeta.keys()) {
       if (!foundPaths.has(relPath)) {
-        this.removeFile(relPath);
+        deletedPaths.push(relPath);
+      }
+    }
+
+    if (deletedPaths.length > 0) {
+      db.exec('BEGIN');
+      try {
+        for (const relPath of deletedPaths) {
+          this.removeFile(relPath);
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
+      }
+    }
+
+    // Extract & write changed files in batches wrapped in transactions
+    const BATCH_SIZE = 40;
+    for (let i = 0; i < toUpsert.length; i += BATCH_SIZE) {
+      const slice = toUpsert.slice(i, i + BATCH_SIZE);
+      const prepared = await Promise.all(
+        slice.map((item) => this.prepareFileIndexRecord(root, item.relPath))
+      );
+      db.exec('BEGIN');
+      try {
+        for (const rec of prepared) {
+          if (rec) this.writePreparedRecord(rec);
+        }
+        db.exec('COMMIT');
+      } catch (err) {
+        db.exec('ROLLBACK');
+        throw err;
       }
     }
 
     return foundPaths.size;
   }
 
-  async upsertFile(workspaceRoot: string, relPath: string): Promise<void> {
-    const db = this.getDb();
+  private async prepareFileIndexRecord(
+    workspaceRoot: string,
+    relPath: string
+  ): Promise<{
+    normRel: string;
+    name: string;
+    ext: string;
+    size: number;
+    mtimeMs: number;
+    content: string;
+  } | null> {
     const normRel = toPosixRel(relPath);
     const abs = resolveSafePath(workspaceRoot, normRel);
     let stat;
@@ -321,23 +388,12 @@ export class DbService {
       stat = await fs.stat(abs);
     } catch {
       this.removeFile(normRel);
-      return;
+      return null;
     }
-    if (!stat.isFile()) return;
+    if (!stat.isFile()) return null;
 
     const name = path.posix.basename(normRel);
     const ext = path.extname(name).replace(/^\./, '').toLowerCase();
-
-    db.prepare(
-      `INSERT INTO files (rel_path, name, ext, size, mtime_ms, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(rel_path) DO UPDATE SET
-         name = excluded.name,
-         ext = excluded.ext,
-         size = excluded.size,
-         mtime_ms = excluded.mtime_ms,
-         updated_at = excluded.updated_at`
-    ).run(normRel, name, ext, stat.size, stat.mtimeMs, Date.now());
 
     let content = '';
     if (TEXT_EXTS.has(ext) && stat.size <= 2 * 1024 * 1024) {
@@ -354,29 +410,65 @@ export class DbService {
       }
     }
 
-    db.prepare('DELETE FROM docs_fts WHERE rel_path = ?').run(normRel);
-    db.prepare('DELETE FROM doc_contents WHERE rel_path = ?').run(normRel);
-    db.prepare('INSERT INTO docs_fts (rel_path, title, content) VALUES (?, ?, ?)').run(
+    return {
       normRel,
       name,
+      ext,
+      size: stat.size,
+      mtimeMs: stat.mtimeMs,
       content
+    };
+  }
+
+  private writePreparedRecord(rec: {
+    normRel: string;
+    name: string;
+    ext: string;
+    size: number;
+    mtimeMs: number;
+    content: string;
+  }): void {
+    const db = this.getDb();
+    db.prepare(
+      `INSERT INTO files (rel_path, name, ext, size, mtime_ms, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(rel_path) DO UPDATE SET
+         name = excluded.name,
+         ext = excluded.ext,
+         size = excluded.size,
+         mtime_ms = excluded.mtime_ms,
+         updated_at = excluded.updated_at`
+    ).run(rec.normRel, rec.name, rec.ext, rec.size, rec.mtimeMs, Date.now());
+
+    db.prepare('DELETE FROM docs_fts WHERE rel_path = ?').run(rec.normRel);
+    db.prepare('DELETE FROM doc_contents WHERE rel_path = ?').run(rec.normRel);
+    db.prepare('INSERT INTO docs_fts (rel_path, title, content) VALUES (?, ?, ?)').run(
+      rec.normRel,
+      rec.name,
+      rec.content
     );
     db.prepare('INSERT INTO doc_contents (rel_path, title, content) VALUES (?, ?, ?)').run(
-      normRel,
-      name,
-      content
+      rec.normRel,
+      rec.name,
+      rec.content
     );
 
-    // Update extracted links for markdown / tex files
-    db.prepare('DELETE FROM file_links WHERE source_path = ?').run(normRel);
-    if (ext === 'md' || ext === 'markdown' || ext === 'tex') {
-      const links = extractLinks(content);
+    db.prepare('DELETE FROM file_links WHERE source_path = ?').run(rec.normRel);
+    if (rec.ext === 'md' || rec.ext === 'markdown' || rec.ext === 'tex') {
+      const links = extractLinks(rec.content);
       const insertLink = db.prepare(
         'INSERT OR REPLACE INTO file_links (source_path, target_raw, target_page) VALUES (?, ?, ?)'
       );
       for (const link of links) {
-        insertLink.run(normRel, link.targetRaw, link.targetPage);
+        insertLink.run(rec.normRel, link.targetRaw, link.targetPage);
       }
+    }
+  }
+
+  async upsertFile(workspaceRoot: string, relPath: string): Promise<void> {
+    const rec = await this.prepareFileIndexRecord(workspaceRoot, relPath);
+    if (rec) {
+      this.writePreparedRecord(rec);
     }
   }
 

@@ -17,7 +17,7 @@ export const PlannerGanttView: React.FC<PlannerGanttViewProps> = ({
   tasks,
   onEditTask
 }) => {
-  const { openTaskWorkspace } = useWorkspaceStore();
+  const openTaskWorkspace = useWorkspaceStore((s) => s.openTaskWorkspace);
   const today = getTodayStr();
 
   const starts = [project.startDate, ...tasks.map((t) => t.startDate)].sort();

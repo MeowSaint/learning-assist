@@ -11,6 +11,7 @@ import {
   Sparkles,
   Tags
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import type { LeftSidebarTab } from '../../types/ipc';
 import { BROWSER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
@@ -21,8 +22,7 @@ export const ActivityBar: React.FC = () => {
     rightTab,
     rightCollapsed,
     splitEnabled,
-    panes,
-    activePane,
+    activePaneTab,
     setLeftTab,
     setRightTab,
     toggleLeftCollapsed,
@@ -31,7 +31,24 @@ export const ActivityBar: React.FC = () => {
     openBrowser,
     openDirectoryDialog,
     setSettingsModalOpen
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      leftTab: s.leftTab,
+      leftCollapsed: s.leftCollapsed,
+      rightTab: s.rightTab,
+      rightCollapsed: s.rightCollapsed,
+      splitEnabled: s.splitEnabled,
+      activePaneTab: s.panes[s.activePane].activeTab,
+      setLeftTab: s.setLeftTab,
+      setRightTab: s.setRightTab,
+      toggleLeftCollapsed: s.toggleLeftCollapsed,
+      toggleRightCollapsed: s.toggleRightCollapsed,
+      toggleSplit: s.toggleSplit,
+      openBrowser: s.openBrowser,
+      openDirectoryDialog: s.openDirectoryDialog,
+      setSettingsModalOpen: s.setSettingsModalOpen
+    }))
+  );
 
   const btnStyle = (active: boolean): React.CSSProperties => ({
     background: active ? 'var(--accent-soft)' : 'transparent',
@@ -91,7 +108,7 @@ export const ActivityBar: React.FC = () => {
         onClick={() => void openBrowser()}
         title="内置学习浏览器与 Web Clipper"
         className="grid place-items-center w-[36px] h-[36px] rounded-[10px] border-none cursor-pointer transition-colors"
-        style={btnStyle(panes[activePane].activeTab === BROWSER_TAB_ID)}
+        style={btnStyle(activePaneTab === BROWSER_TAB_ID)}
       >
         <Globe size={18} />
       </button>

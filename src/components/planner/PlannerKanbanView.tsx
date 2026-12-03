@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ExternalLink, Pencil } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type { StudyTask, TaskStatus } from '../../types/ipc';
 
@@ -16,7 +17,9 @@ const COLUMNS: Array<{ status: TaskStatus; title: string; color: string }> = [
 ];
 
 export const PlannerKanbanView: React.FC<PlannerKanbanViewProps> = ({ tasks, onEditTask }) => {
-  const { updateTask, openTaskWorkspace } = useWorkspaceStore();
+  const { updateTask, openTaskWorkspace } = useWorkspaceStore(
+    useShallow((s) => ({ updateTask: s.updateTask, openTaskWorkspace: s.openTaskWorkspace }))
+  );
   const [dragTaskId, setDragTaskId] = useState<string | null>(null);
   const [hoverStatus, setHoverStatus] = useState<TaskStatus | null>(null);
 

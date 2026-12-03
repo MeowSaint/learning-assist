@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ExternalLink, FileText, Layers, Presentation, Quote } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
 import type { OfficeFallbackData } from '../../types/ipc';
 import { PdfViewerPane } from './PdfViewerPane';
@@ -10,7 +11,14 @@ interface OfficeViewerPaneProps {
 }
 
 export const OfficeViewerPane: React.FC<OfficeViewerPaneProps> = ({ paneId, relPath }) => {
-  const { settings, setActivePane, insertQuoteIntoNote, showToast } = useWorkspaceStore();
+  const { settings, setActivePane, insertQuoteIntoNote, showToast } = useWorkspaceStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      setActivePane: s.setActivePane,
+      insertQuoteIntoNote: s.insertQuoteIntoNote,
+      showToast: s.showToast
+    }))
+  );
 
   const ext = relPath.split('.').pop()?.toLowerCase() ?? '';
   const isPpt = ext === 'ppt' || ext === 'pptx';

@@ -16,6 +16,7 @@ import {
   X,
   XCircle
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { THEME_LIST } from '../../styles/themes';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type {
@@ -98,7 +99,22 @@ export const SettingsModal: React.FC = () => {
     setAiSecret,
     checkAiHealth,
     refreshAiModels
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      settings: s.settings,
+      settingsModalOpen: s.settingsModalOpen,
+      aiSecretStatus: s.aiSecretStatus,
+      aiHealth: s.aiHealth,
+      aiModels: s.aiModels,
+      setSettingsModalOpen: s.setSettingsModalOpen,
+      updateSettings: s.updateSettings,
+      resetSettings: s.resetSettings,
+      refreshAiStatus: s.refreshAiStatus,
+      setAiSecret: s.setAiSecret,
+      checkAiHealth: s.checkAiHealth,
+      refreshAiModels: s.refreshAiModels
+    }))
+  );
 
   const [section, setSection] = useState<SettingsSection>('appearance');
   const [folderDraft, setFolderDraft] = useState(settings.editor.pasteImageFolder);

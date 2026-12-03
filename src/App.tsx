@@ -1,4 +1,5 @@
-import React, { useEffect } from 'react';
+import React, { Suspense, useEffect } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore } from './stores/useWorkspaceStore';
 import { TopBar } from './components/layout/TopBar';
 import { ActivityBar } from './components/layout/ActivityBar';
@@ -7,9 +8,14 @@ import { MainStage } from './components/layout/MainStage';
 import { RightSidebar } from './components/layout/RightSidebar';
 import { StatusBar } from './components/layout/StatusBar';
 import { GapResizer } from './components/layout/GapResizer';
-import { CommandPalette } from './components/layout/CommandPalette';
-import { SettingsModal } from './components/layout/SettingsModal';
 import { WelcomeScreen } from './components/layout/WelcomeScreen';
+
+const CommandPalette = React.lazy(() =>
+  import('./components/layout/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+);
+const SettingsModal = React.lazy(() =>
+  import('./components/layout/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+);
 
 export const App: React.FC = () => {
   const {
@@ -21,6 +27,7 @@ export const App: React.FC = () => {
     zenMode,
     toastMessage,
     settingsModalOpen,
+    commandPaletteOpen,
     initApp,
     applyFsChange,
     handleAiStreamChunk,
@@ -32,7 +39,30 @@ export const App: React.FC = () => {
     setCommandPaletteOpen,
     setSettingsModalOpen,
     toggleZenMode
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      workspaceRoot: s.workspaceRoot,
+      leftSidebarWidth: s.leftSidebarWidth,
+      rightSidebarWidth: s.rightSidebarWidth,
+      leftCollapsed: s.leftCollapsed,
+      rightCollapsed: s.rightCollapsed,
+      zenMode: s.zenMode,
+      toastMessage: s.toastMessage,
+      settingsModalOpen: s.settingsModalOpen,
+      commandPaletteOpen: s.commandPaletteOpen,
+      initApp: s.initApp,
+      applyFsChange: s.applyFsChange,
+      handleAiStreamChunk: s.handleAiStreamChunk,
+      applyBrowserTabs: s.applyBrowserTabs,
+      applyBrowserDownload: s.applyBrowserDownload,
+      handleBrowserSelectionAction: s.handleBrowserSelectionAction,
+      setLeftSidebarWidth: s.setLeftSidebarWidth,
+      setRightSidebarWidth: s.setRightSidebarWidth,
+      setCommandPaletteOpen: s.setCommandPaletteOpen,
+      setSettingsModalOpen: s.setSettingsModalOpen,
+      toggleZenMode: s.toggleZenMode
+    }))
+  );
 
   useEffect(() => {
     void initApp();
@@ -129,8 +159,16 @@ export const App: React.FC = () => {
 
       {!zenMode && <StatusBar />}
 
-      <CommandPalette />
-      <SettingsModal />
+      {commandPaletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPalette />
+        </Suspense>
+      )}
+      {settingsModalOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal />
+        </Suspense>
+      )}
 
       {toastMessage && (
         <div

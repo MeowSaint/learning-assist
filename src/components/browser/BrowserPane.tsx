@@ -17,8 +17,9 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { BROWSER_TAB_ID, useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
-import type { FileNode } from '../../types/ipc';
+import type { BrowserBounds, FileNode } from '../../types/ipc';
 
 interface BrowserPaneProps {
   paneId: PaneId;
@@ -61,9 +62,37 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ paneId }) => {
     loadBrowserBookmarks,
     askAiWithSelection,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      panes: s.panes,
+      tree: s.tree,
+      settings: s.settings,
+      density: s.density,
+      zenMode: s.zenMode,
+      leftCollapsed: s.leftCollapsed,
+      rightCollapsed: s.rightCollapsed,
+      leftSidebarWidth: s.leftSidebarWidth,
+      rightSidebarWidth: s.rightSidebarWidth,
+      splitEnabled: s.splitEnabled,
+      splitRatio: s.splitRatio,
+      settingsModalOpen: s.settingsModalOpen,
+      commandPaletteOpen: s.commandPaletteOpen,
+      workspaceMenuOpen: s.workspaceMenuOpen,
+      browserTabs: s.browserTabs,
+      activeBrowserTabId: s.activeBrowserTabId,
+      browserBookmarks: s.browserBookmarks,
+      browserDownloads: s.browserDownloads,
+      clipCurrentWebPage: s.clipCurrentWebPage,
+      addBrowserBookmark: s.addBrowserBookmark,
+      deleteBrowserBookmark: s.deleteBrowserBookmark,
+      loadBrowserBookmarks: s.loadBrowserBookmarks,
+      askAiWithSelection: s.askAiWithSelection,
+      showToast: s.showToast
+    }))
+  );
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
+  const lastBoundsRef = useRef<BrowserBounds | null>(null);
 
   const activeTab = useMemo(
     () => browserTabs.find((t) => t.id === activeBrowserTabId) ?? browserTabs[0] ?? null,
@@ -111,16 +140,32 @@ export const BrowserPane: React.FC<BrowserPaneProps> = ({ paneId }) => {
     const rect = el.getBoundingClientRect();
     if (rect.width < 40 || rect.height < 40) return;
     const radius = density === 'compact' ? 8 : density === 'spacious' ? 14 : 10;
-    void window.learningAssist.browser.setBounds({
+    const nextBounds: BrowserBounds = {
       x: Math.round(rect.left),
       y: Math.round(rect.top),
       width: Math.round(rect.width),
       height: Math.round(rect.height),
       radius
-    });
+    };
+    const prev = lastBoundsRef.current;
+    if (
+      prev &&
+      prev.x === nextBounds.x &&
+      prev.y === nextBounds.y &&
+      prev.width === nextBounds.width &&
+      prev.height === nextBounds.height &&
+      prev.radius === nextBounds.radius
+    ) {
+      return;
+    }
+    lastBoundsRef.current = nextBounds;
+    void window.learningAssist.browser.setBounds(nextBounds);
   }, [overlayHidden, density]);
 
   useEffect(() => {
+    if (overlayHidden) {
+      lastBoundsRef.current = null;
+    }
     void window.learningAssist.browser.setVisible(!overlayHidden);
     if (!overlayHidden) {
       const raf = requestAnimationFrame(syncBounds);

@@ -19,6 +19,7 @@ import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
 import { tags } from '@lezer/highlight';
 import { Vim, getCM, vim } from '@replit/codemirror-vim';
+import { useShallow } from 'zustand/react/shallow';
 import { THEMES } from '../../styles/themes';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
@@ -59,6 +60,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   const onFocusRef = useRef(onFocusPane);
   const relPathRef = useRef(relPath);
   const suppressExternalSyncRef = useRef(false);
+  const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   onChangeRef.current = onChange;
   onSaveRef.current = onSave;
@@ -68,7 +70,9 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
   const {
     themeId,
     vimEnabled,
-    settings,
+    lineNumbersEnabled,
+    wordWrapEnabled,
+    pasteImageFolder,
     pendingNoteInsert,
     pendingJumpLine,
     setVimMode,
@@ -76,10 +80,25 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
     clearPendingNoteInsert,
     clearPendingJumpLine,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      themeId: s.themeId,
+      vimEnabled: s.vimEnabled,
+      lineNumbersEnabled: s.settings.editor.lineNumbers,
+      wordWrapEnabled: s.settings.editor.wordWrap,
+      pasteImageFolder: s.settings.editor.pasteImageFolder,
+      pendingNoteInsert: s.pendingNoteInsert,
+      pendingJumpLine: s.pendingJumpLine,
+      setVimMode: s.setVimMode,
+      setCursorStatus: s.setCursorStatus,
+      clearPendingNoteInsert: s.clearPendingNoteInsert,
+      clearPendingJumpLine: s.clearPendingJumpLine,
+      showToast: s.showToast
+    }))
+  );
 
-  const pasteImageFolderRef = useRef(settings.editor.pasteImageFolder);
-  pasteImageFolderRef.current = settings.editor.pasteImageFolder;
+  const pasteImageFolderRef = useRef(pasteImageFolder);
+  pasteImageFolderRef.current = pasteImageFolder;
 
   const isDark = THEMES[themeId]?.isDark ?? false;
 
@@ -136,16 +155,20 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
         suppressExternalSyncRef.current = false;
       }
       if (vu.selectionSet || vu.docChanged) {
-        const head = vu.state.selection.main.head;
-        const lineObj = vu.state.doc.lineAt(head);
-        const text = vu.state.doc.toString();
-        const words = text.trim() ? text.trim().split(/\s+/).length : 0;
-        setCursorStatus({
-          line: lineObj.number,
-          col: head - lineObj.from + 1,
-          words,
-          chars: text.length
-        });
+        if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
+        cursorTimerRef.current = setTimeout(() => {
+          const head = vu.state.selection.main.head;
+          const lineObj = vu.state.doc.lineAt(head);
+          const chars = vu.state.doc.length;
+          const raw = vu.state.doc.toString().trim();
+          const words = raw ? raw.split(/\s+/).length : 0;
+          setCursorStatus({
+            line: lineObj.number,
+            col: head - lineObj.from + 1,
+            words,
+            chars
+          });
+        }, 120);
       }
     });
 
@@ -204,14 +227,14 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
         vimCompartmentRef.current.of(vimEnabled ? vim() : []),
         themeCompartmentRef.current.of(baseTheme),
         lineNumbersCompartmentRef.current.of(
-          settings.editor.lineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : []
+          lineNumbersEnabled ? [lineNumbers(), highlightActiveLineGutter()] : []
         ),
         highlightActiveLine(),
         history(),
         bracketMatching(),
         highlightSelectionMatches(),
         wordWrapCompartmentRef.current.of(
-          settings.editor.wordWrap ? EditorView.lineWrapping : []
+          wordWrapEnabled ? EditorView.lineWrapping : []
         ),
         markdown({ base: markdownLanguage, codeLanguages: languages }),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
@@ -247,6 +270,7 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
     }
 
     return () => {
+      if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
       view.destroy();
       viewRef.current = null;
     };
@@ -325,14 +349,14 @@ export const CodeMirrorEditor: React.FC<CodeMirrorEditorProps> = ({
     view.dispatch({
       effects: [
         lineNumbersCompartmentRef.current.reconfigure(
-          settings.editor.lineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : []
+          lineNumbersEnabled ? [lineNumbers(), highlightActiveLineGutter()] : []
         ),
         wordWrapCompartmentRef.current.reconfigure(
-          settings.editor.wordWrap ? EditorView.lineWrapping : []
+          wordWrapEnabled ? EditorView.lineWrapping : []
         )
       ]
     });
-  }, [settings.editor.lineNumbers, settings.editor.wordWrap]);
+  }, [lineNumbersEnabled, wordWrapEnabled]);
 
   // Handle PDF quote insertion requests targeted at this note
   useEffect(() => {

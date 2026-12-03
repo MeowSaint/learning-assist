@@ -59,6 +59,7 @@ import {
   saveAnnotations,
   savePastedImage,
   saveWorkspacePrefs,
+  toPosixRel,
   writeTextFile
 } from './services/fileService.js';
 import { createSampleWorkspace } from './services/sampleVault.js';
@@ -83,6 +84,7 @@ let cachedSettings: AppSettings = DEFAULT_APP_SETTINGS;
 let secretStore: SecretStore;
 let aiService: AiService;
 let browserService: BrowserService;
+const recentSelfWrites = new Map<string, number>();
 
 function getAppConfigPath(): string {
   return path.join(app.getPath('userData'), 'app-config.json');
@@ -177,6 +179,14 @@ async function openWorkspaceInternal(rootPath: string): Promise<WorkspaceOpenRes
   };
 
   workspaceWatcher = createWorkspaceWatcher(resolved, (eventType, relPath) => {
+    const normRel = toPosixRel(relPath);
+    if (eventType === 'change') {
+      const wroteAt = recentSelfWrites.get(normRel);
+      if (wroteAt !== undefined && Date.now() - wroteAt < 1200) {
+        recentSelfWrites.delete(normRel);
+        return;
+      }
+    }
     lastEvent = { eventType, relPath };
     if (fsDebounce) clearTimeout(fsDebounce);
     fsDebounce = setTimeout(async () => {
@@ -323,6 +333,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('fs:writeText', async (_e, relPath: string, content: string) => {
     const root = requireWorkspaceRoot();
+    recentSelfWrites.set(toPosixRel(relPath), Date.now());
     const res = await writeTextFile(root, relPath, content);
     await dbService.upsertFile(root, relPath);
     return res;
@@ -404,7 +415,7 @@ function registerIpcHandlers(): void {
   );
   ipcMain.handle('db:getFilesByTag', (_e, tag: string) => dbService.getFilesByTag(tag));
   ipcMain.handle('db:getBacklinks', (_e, relPath: string) => dbService.getBacklinks(relPath));
-  ipcMain.handle('db:reindex', () => dbService.reindexAll(requireWorkspaceRoot()));
+  ipcMain.handle('db:reindex', () => dbService.reindexAll(requireWorkspaceRoot(), true));
 
   ipcMain.handle('annotations:list', (_e, pdfRelPath: string) =>
     loadAnnotations(requireWorkspaceRoot(), pdfRelPath)

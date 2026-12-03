@@ -9,6 +9,7 @@ import {
   Plus,
   Trash2
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type { StudyMilestone, StudyProject, StudyTask, TaskStatus } from '../../types/ipc';
 import { getTodayStr } from '../../utils/progressEngine';
@@ -44,7 +45,18 @@ export const PlannerTreeView: React.FC<PlannerTreeViewProps> = ({
     updateTask,
     deleteTask,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      focusedTaskId: s.focusedTaskId,
+      setFocusedTaskId: s.setFocusedTaskId,
+      openTaskWorkspace: s.openTaskWorkspace,
+      createMilestone: s.createMilestone,
+      deleteMilestone: s.deleteMilestone,
+      updateTask: s.updateTask,
+      deleteTask: s.deleteTask,
+      showToast: s.showToast
+    }))
+  );
 
   const [newMsTitle, setNewMsTitle] = useState('');
   const [newMsDue, setNewMsDue] = useState(project.endDate);

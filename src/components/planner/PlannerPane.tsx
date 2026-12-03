@@ -11,6 +11,7 @@ import {
   Trash2,
   X
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore, type PaneId, type PlannerSubView } from '../../stores/useWorkspaceStore';
 import type {
   FileNode,
@@ -54,7 +55,23 @@ export const PlannerPane: React.FC<PlannerPaneProps> = ({ paneId }) => {
     createTask,
     updateTask,
     batchCreateTasks
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      tree: s.tree,
+      plannerSnapshot: s.plannerSnapshot,
+      activeProjectId: s.activeProjectId,
+      plannerView: s.plannerView,
+      setActivePane: s.setActivePane,
+      setActiveProjectId: s.setActiveProjectId,
+      setPlannerView: s.setPlannerView,
+      createProject: s.createProject,
+      updateProject: s.updateProject,
+      deleteProject: s.deleteProject,
+      createTask: s.createTask,
+      updateTask: s.updateTask,
+      batchCreateTasks: s.batchCreateTasks
+    }))
+  );
 
   const today = getTodayStr();
   const allFiles = useMemo(() => flattenFiles(tree), [tree]);

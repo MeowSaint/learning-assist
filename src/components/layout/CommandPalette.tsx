@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { FileText, Search } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { THEME_LIST } from '../../styles/themes';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type { FileNode } from '../../types/ipc';
@@ -43,7 +44,31 @@ export const CommandPalette: React.FC = () => {
     toggleSplit,
     toggleZenMode,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      commandPaletteOpen: s.commandPaletteOpen,
+      workspaceRoot: s.workspaceRoot,
+      tree: s.tree,
+      vimEnabled: s.vimEnabled,
+      setCommandPaletteOpen: s.setCommandPaletteOpen,
+      setSettingsModalOpen: s.setSettingsModalOpen,
+      openFile: s.openFile,
+      openPlanner: s.openPlanner,
+      openBrowser: s.openBrowser,
+      setRightTab: s.setRightTab,
+      clipCurrentWebPage: s.clipCurrentWebPage,
+      updateSettings: s.updateSettings,
+      openDirectoryDialog: s.openDirectoryDialog,
+      closeWorkspace: s.closeWorkspace,
+      createSampleWorkspace: s.createSampleWorkspace,
+      setTheme: s.setTheme,
+      setDensity: s.setDensity,
+      setVimEnabled: s.setVimEnabled,
+      toggleSplit: s.toggleSplit,
+      toggleZenMode: s.toggleZenMode,
+      showToast: s.showToast
+    }))
+  );
 
   const [query, setQuery] = useState('');
 

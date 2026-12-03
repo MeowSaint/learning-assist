@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import mermaid from 'mermaid';
+import { useShallow } from 'zustand/react/shallow';
 import { THEMES } from '../../styles/themes';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type { FileNode } from '../../types/ipc';
@@ -32,39 +32,69 @@ function findFileByTarget(nodes: FileNode[], target: string): string | null {
 }
 
 let mermaidSeq = 1;
+let lastMermaidTheme: string | null = null;
+const mermaidSvgCache = new Map<string, string>();
 
-export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ relPath, content }) => {
+function setCachedMermaidSvg(key: string, svg: string): void {
+  if (mermaidSvgCache.size >= 60) {
+    const oldest = mermaidSvgCache.keys().next().value;
+    if (oldest !== undefined) mermaidSvgCache.delete(oldest);
+  }
+  mermaidSvgCache.set(key, svg);
+}
+
+export const MarkdownPreview: React.FC<MarkdownPreviewProps> = React.memo(({ relPath, content }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const { themeId, tree, openFile, showToast } = useWorkspaceStore();
+  const { themeId, tree, openFile, showToast } = useWorkspaceStore(
+    useShallow((s) => ({
+      themeId: s.themeId,
+      tree: s.tree,
+      openFile: s.openFile,
+      showToast: s.showToast
+    }))
+  );
   const isDark = THEMES[themeId]?.isDark ?? false;
 
-  const html = useMemo(() => {
-    const md = createMarkdownRenderer(relPath);
-    return md.render(content);
-  }, [relPath, content]);
+  const md = useMemo(() => createMarkdownRenderer(relPath), [relPath]);
+  const html = useMemo(() => md.render(content), [md, content]);
 
-  // Render Mermaid diagrams after HTML commit
+  // Render Mermaid diagrams lazily & cache SVGs
   useEffect(() => {
     const root = containerRef.current;
     if (!root) return;
 
-    mermaid.initialize({
-      startOnLoad: false,
-      theme: isDark ? 'dark' : 'default',
-      securityLevel: 'strict'
-    });
-
     const nodes = Array.from(root.querySelectorAll<HTMLElement>('.mermaid-wrap[data-mermaid]'));
     if (nodes.length === 0) return;
 
+    const mTheme = isDark ? 'dark' : 'default';
     let cancelled = false;
     void (async () => {
+      let mermaidMod: (typeof import('mermaid'))['default'] | null = null;
       for (const node of nodes) {
         const code = node.dataset.mermaid ?? '';
         if (!code) continue;
+        const cacheKey = `${mTheme}:${code}`;
+        const cached = mermaidSvgCache.get(cacheKey);
+        if (cached) {
+          node.innerHTML = cached;
+          continue;
+        }
         try {
+          if (!mermaidMod) {
+            const imported = await import('mermaid');
+            mermaidMod = imported.default;
+            if (lastMermaidTheme !== mTheme) {
+              mermaidMod.initialize({
+                startOnLoad: false,
+                theme: mTheme,
+                securityLevel: 'strict'
+              });
+              lastMermaidTheme = mTheme;
+            }
+          }
           const id = `la-mermaid-${++mermaidSeq}`;
-          const { svg } = await mermaid.render(id, code);
+          const { svg } = await mermaidMod.render(id, code);
+          setCachedMermaidSvg(cacheKey, svg);
           if (!cancelled) {
             node.innerHTML = svg;
           }
@@ -124,4 +154,4 @@ export const MarkdownPreview: React.FC<MarkdownPreviewProps> = ({ relPath, conte
       dangerouslySetInnerHTML={{ __html: html }}
     />
   );
-};
+});

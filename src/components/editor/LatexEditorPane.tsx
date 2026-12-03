@@ -20,6 +20,7 @@ import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import { tags } from '@lezer/highlight';
 import { Vim, getCM, vim } from '@replit/codemirror-vim';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   Crosshair,
@@ -79,15 +80,32 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
   const {
     themeId,
     vimEnabled,
-    settings,
-    dirtyFiles,
+    autoSaveDelayMs,
+    lineNumbersEnabled,
+    wordWrapEnabled,
+    isDirty,
     setFileDirty,
     setLiveNoteContent,
     setActivePane,
     setVimMode,
     setCursorStatus,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      themeId: s.themeId,
+      vimEnabled: s.vimEnabled,
+      autoSaveDelayMs: s.settings.editor.autoSaveDelayMs,
+      lineNumbersEnabled: s.settings.editor.lineNumbers,
+      wordWrapEnabled: s.settings.editor.wordWrap,
+      isDirty: Boolean(s.dirtyFiles[relPath]),
+      setFileDirty: s.setFileDirty,
+      setLiveNoteContent: s.setLiveNoteContent,
+      setActivePane: s.setActivePane,
+      setVimMode: s.setVimMode,
+      setCursorStatus: s.setCursorStatus,
+      showToast: s.showToast
+    }))
+  );
 
   const isDark = THEMES[themeId]?.isDark ?? false;
 
@@ -98,7 +116,7 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
   const lineNumbersCompartmentRef = useRef(new Compartment());
   const wordWrapCompartmentRef = useRef(new Compartment());
 
-  const [content, setContent] = useState('');
+  const [draftSource, setDraftSource] = useState('');
   const [loading, setLoading] = useState(true);
   const [previewMode, setPreviewMode] = useState<'pdf' | 'draft' | 'source'>('pdf');
   const [compiling, setCompiling] = useState(false);
@@ -109,6 +127,11 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
 
   const latestContentRef = useRef('');
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoSaveDelayRef = useRef(autoSaveDelayMs);
+  autoSaveDelayRef.current = autoSaveDelayMs;
   const compileRef = useRef<() => void>(() => undefined);
   const saveRef = useRef<() => Promise<void>>(async () => undefined);
 
@@ -121,7 +144,7 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
       .readText(relPath)
       .then((text) => {
         if (!active) return;
-        setContent(text);
+        setDraftSource(text);
         latestContentRef.current = text;
         setLiveNoteContent(relPath, text);
         setFileDirty(relPath, false);
@@ -137,6 +160,9 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
     return () => {
       active = false;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (liveSyncTimerRef.current) clearTimeout(liveSyncTimerRef.current);
+      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+      if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
     };
   }, [relPath, setFileDirty, setLiveNoteContent, showToast]);
 
@@ -145,9 +171,14 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    if (liveSyncTimerRef.current) {
+      clearTimeout(liveSyncTimerRef.current);
+      liveSyncTimerRef.current = null;
+      setLiveNoteContent(relPath, latestContentRef.current);
+    }
     await window.learningAssist.fs.writeText(relPath, latestContentRef.current);
     setFileDirty(relPath, false);
-  }, [relPath, setFileDirty]);
+  }, [relPath, setFileDirty, setLiveNoteContent]);
 
   saveRef.current = performSave;
 
@@ -280,12 +311,23 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
       }
       if (vu.docChanged) {
         const next = vu.state.doc.toString();
-        setContent(next);
         latestContentRef.current = next;
-        setLiveNoteContent(relPath, next);
         setFileDirty(relPath, true);
+
+        if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+        draftTimerRef.current = setTimeout(() => {
+          draftTimerRef.current = null;
+          setDraftSource(next);
+        }, 150);
+
+        if (liveSyncTimerRef.current) clearTimeout(liveSyncTimerRef.current);
+        liveSyncTimerRef.current = setTimeout(() => {
+          liveSyncTimerRef.current = null;
+          setLiveNoteContent(relPath, next);
+        }, 250);
+
         if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-        const delay = settings.editor.autoSaveDelayMs;
+        const delay = autoSaveDelayRef.current;
         if (delay > 0) {
           saveTimerRef.current = setTimeout(() => {
             void saveRef.current();
@@ -293,15 +335,19 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
         }
       }
       if (vu.selectionSet || vu.docChanged) {
-        const head = vu.state.selection.main.head;
-        const lineObj = vu.state.doc.lineAt(head);
-        const text = vu.state.doc.toString();
-        setCursorStatus({
-          line: lineObj.number,
-          col: head - lineObj.from + 1,
-          words: text.trim() ? text.trim().split(/\s+/).length : 0,
-          chars: text.length
-        });
+        if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
+        cursorTimerRef.current = setTimeout(() => {
+          const head = vu.state.selection.main.head;
+          const lineObj = vu.state.doc.lineAt(head);
+          const chars = vu.state.doc.length;
+          const raw = vu.state.doc.toString().trim();
+          setCursorStatus({
+            line: lineObj.number,
+            col: head - lineObj.from + 1,
+            words: raw ? raw.split(/\s+/).length : 0,
+            chars
+          });
+        }, 120);
       }
     });
 
@@ -328,14 +374,14 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
         vimCompartmentRef.current.of(vimEnabled ? vim() : []),
         themeCompartmentRef.current.of(baseTheme),
         lineNumbersCompartmentRef.current.of(
-          settings.editor.lineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : []
+          lineNumbersEnabled ? [lineNumbers(), highlightActiveLineGutter()] : []
         ),
         highlightActiveLine(),
         history(),
         bracketMatching(),
         highlightSelectionMatches(),
         wordWrapCompartmentRef.current.of(
-          settings.editor.wordWrap ? EditorView.lineWrapping : []
+          wordWrapEnabled ? EditorView.lineWrapping : []
         ),
         StreamLanguage.define(stex),
         syntaxHighlighting(defaultHighlightStyle, { fallback: true }),
@@ -395,17 +441,19 @@ export const LatexEditorPane: React.FC<LatexEditorPaneProps> = ({ paneId, relPat
     view.dispatch({
       effects: [
         lineNumbersCompartmentRef.current.reconfigure(
-          settings.editor.lineNumbers ? [lineNumbers(), highlightActiveLineGutter()] : []
+          lineNumbersEnabled ? [lineNumbers(), highlightActiveLineGutter()] : []
         ),
         wordWrapCompartmentRef.current.reconfigure(
-          settings.editor.wordWrap ? EditorView.lineWrapping : []
+          wordWrapEnabled ? EditorView.lineWrapping : []
         )
       ]
     });
-  }, [settings.editor.lineNumbers, settings.editor.wordWrap]);
+  }, [lineNumbersEnabled, wordWrapEnabled]);
 
-  const draftHtml = useMemo(() => renderLatexDraftHtml(content), [content]);
-  const isDirty = Boolean(dirtyFiles[relPath]);
+  const draftHtml = useMemo(
+    () => (previewMode === 'draft' ? renderLatexDraftHtml(draftSource) : ''),
+    [previewMode, draftSource]
+  );
 
   return (
     <div className="flex-1 flex flex-col min-h-0">

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Columns2, Eye, ExternalLink, FileCode2, Save, Tag } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
 import { CodeMirrorEditor } from './CodeMirrorEditor';
 import { MarkdownPreview } from './MarkdownPreview';
@@ -12,23 +13,39 @@ interface MarkdownEditorPaneProps {
 export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, relPath }) => {
   const {
     editorViewMode,
-    tagsByFile,
-    dirtyFiles,
-    settings,
+    tags,
+    isDirty,
+    autoSaveDelayMs,
     setEditorViewMode,
     setFileDirty,
     setLiveNoteContent,
     setActivePane,
     setFileTags,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      editorViewMode: s.editorViewMode,
+      tags: s.tagsByFile[relPath] ?? [],
+      isDirty: Boolean(s.dirtyFiles[relPath]),
+      autoSaveDelayMs: s.settings.editor.autoSaveDelayMs,
+      setEditorViewMode: s.setEditorViewMode,
+      setFileDirty: s.setFileDirty,
+      setLiveNoteContent: s.setLiveNoteContent,
+      setActivePane: s.setActivePane,
+      setFileTags: s.setFileTags,
+      showToast: s.showToast
+    }))
+  );
 
   const [content, setContent] = useState('');
+  const [previewContent, setPreviewContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [editingTags, setEditingTags] = useState(false);
   const [tagDraft, setTagDraft] = useState('');
   const latestContentRef = useRef('');
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const liveSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previewTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Load file text on open/path switch
   useEffect(() => {
@@ -39,6 +56,7 @@ export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, 
       .then((text) => {
         if (!active) return;
         setContent(text);
+        setPreviewContent(text);
         latestContentRef.current = text;
         setLiveNoteContent(relPath, text);
         setFileDirty(relPath, false);
@@ -54,6 +72,8 @@ export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, 
     return () => {
       active = false;
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+      if (liveSyncTimerRef.current) clearTimeout(liveSyncTimerRef.current);
+      if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
     };
   }, [relPath, setFileDirty, setLiveNoteContent, showToast]);
 
@@ -62,34 +82,46 @@ export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, 
       clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    if (liveSyncTimerRef.current) {
+      clearTimeout(liveSyncTimerRef.current);
+      liveSyncTimerRef.current = null;
+      setLiveNoteContent(relPath, latestContentRef.current);
+    }
     try {
       await window.learningAssist.fs.writeText(relPath, latestContentRef.current);
       setFileDirty(relPath, false);
     } catch (err) {
       showToast(`保存失败: ${err instanceof Error ? err.message : String(err)}`);
     }
-  }, [relPath, setFileDirty, showToast]);
+  }, [relPath, setFileDirty, setLiveNoteContent, showToast]);
 
   const handleChange = useCallback(
     (next: string) => {
       setContent(next);
       latestContentRef.current = next;
-      setLiveNoteContent(relPath, next);
       setFileDirty(relPath, true);
 
+      if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
+      previewTimerRef.current = setTimeout(() => {
+        previewTimerRef.current = null;
+        setPreviewContent(next);
+      }, 120);
+
+      if (liveSyncTimerRef.current) clearTimeout(liveSyncTimerRef.current);
+      liveSyncTimerRef.current = setTimeout(() => {
+        liveSyncTimerRef.current = null;
+        setLiveNoteContent(relPath, next);
+      }, 250);
+
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      const delay = settings.editor.autoSaveDelayMs;
-      if (delay > 0) {
+      if (autoSaveDelayMs > 0) {
         saveTimerRef.current = setTimeout(() => {
           void performSave();
-        }, delay);
+        }, autoSaveDelayMs);
       }
     },
-    [relPath, performSave, setFileDirty, setLiveNoteContent, settings.editor.autoSaveDelayMs]
+    [relPath, performSave, setFileDirty, setLiveNoteContent, autoSaveDelayMs]
   );
-
-  const isDirty = Boolean(dirtyFiles[relPath]);
-  const tags = tagsByFile[relPath] ?? [];
 
   const modeBtn = (mode: 'source' | 'split' | 'preview', label: string, Icon: React.FC<{ size?: number }>) => {
     const active = editorViewMode === mode;
@@ -238,7 +270,7 @@ export const MarkdownEditorPane: React.FC<MarkdownEditorPaneProps> = ({ paneId, 
 
           {editorViewMode !== 'source' && (
             <div className="flex-1 min-w-0 min-h-0" style={{ background: 'var(--surface)' }}>
-              <MarkdownPreview relPath={relPath} content={content} />
+              <MarkdownPreview relPath={relPath} content={previewContent} />
             </div>
           )}
         </div>

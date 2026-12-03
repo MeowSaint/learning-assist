@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   BookMarked,
@@ -10,18 +10,22 @@ import {
   Quote,
   Trash2
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   BROWSER_TAB_ID,
   PLANNER_TAB_ID,
   useWorkspaceStore
 } from '../../stores/useWorkspaceStore';
 import type { BacklinkItem, RightSidebarTab } from '../../types/ipc';
-import { AiAssistantPanel } from '../ai/AiAssistantPanel';
 import {
   calculateProjectProgress,
   getTodayStr,
   type ProgressHealthGrade
 } from '../../utils/progressEngine';
+
+const AiAssistantPanel = React.lazy(() =>
+  import('../ai/AiAssistantPanel').then((m) => ({ default: m.AiAssistantPanel }))
+);
 
 interface HeadingItem {
   level: number;
@@ -52,8 +56,9 @@ export const RightSidebar: React.FC = () => {
   const {
     rightTab,
     rightSidebarWidth,
-    activePane,
-    panes,
+    activeFile,
+    otherFile,
+    tree,
     liveNoteContents,
     annotationsByPdf,
     plannerSnapshot,
@@ -67,10 +72,28 @@ export const RightSidebar: React.FC = () => {
     insertQuoteIntoNote,
     deletePdfAnnotation,
     loadAnnotationsForPdf
-  } = useWorkspaceStore();
-
-  const activeFile = panes[activePane].activeTab;
-  const otherFile = panes[activePane === 'left' ? 'right' : 'left'].activeTab;
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      rightTab: s.rightTab,
+      rightSidebarWidth: s.rightSidebarWidth,
+      activeFile: s.panes[s.activePane].activeTab,
+      otherFile: s.panes[s.activePane === 'left' ? 'right' : 'left'].activeTab,
+      tree: s.tree,
+      liveNoteContents: s.liveNoteContents,
+      annotationsByPdf: s.annotationsByPdf,
+      plannerSnapshot: s.plannerSnapshot,
+      activeProjectId: s.activeProjectId,
+      setRightTab: s.setRightTab,
+      toggleRightCollapsed: s.toggleRightCollapsed,
+      jumpToLine: s.jumpToLine,
+      openFile: s.openFile,
+      openPlanner: s.openPlanner,
+      openTaskWorkspace: s.openTaskWorkspace,
+      insertQuoteIntoNote: s.insertQuoteIntoNote,
+      deletePdfAnnotation: s.deletePdfAnnotation,
+      loadAnnotationsForPdf: s.loadAnnotationsForPdf
+    }))
+  );
 
   const isSpecialTab = (p: string | null) =>
     p === PLANNER_TAB_ID || p === BROWSER_TAB_ID;
@@ -92,16 +115,20 @@ export const RightSidebar: React.FC = () => {
   const [backlinks, setBacklinks] = useState<BacklinkItem[]>([]);
 
   const noteContent = noteFile ? liveNoteContents[noteFile] ?? '' : '';
-  const headings = useMemo(() => parseHeadings(noteContent), [noteContent]);
+  const headings = useMemo(
+    () => (rightTab === 'outline' ? parseHeadings(noteContent) : []),
+    [rightTab, noteContent]
+  );
 
   useEffect(() => {
+    if (rightTab !== 'backlinks') return;
     const target = activeFile ?? noteFile;
     if (!target) {
       setBacklinks([]);
       return;
     }
     void window.learningAssist.db.getBacklinks(target).then(setBacklinks);
-  }, [activeFile, noteFile, noteContent]);
+  }, [rightTab, activeFile, noteFile, tree]);
 
   useEffect(() => {
     if (pdfFile && !annotationsByPdf[pdfFile]) {
@@ -120,12 +147,12 @@ export const RightSidebar: React.FC = () => {
   );
 
   const projectReport = useMemo(() => {
-    if (!activeProject) return null;
+    if (rightTab !== 'progress' || !activeProject) return null;
     const ms = plannerSnapshot.milestones.filter((m) => m.projectId === activeProject.id);
     const ts = plannerSnapshot.tasks.filter((t) => t.projectId === activeProject.id);
     const ss = plannerSnapshot.sessions.filter((s) => s.projectId === activeProject.id);
     return calculateProjectProgress(activeProject, ms, ts, ss);
-  }, [activeProject, plannerSnapshot]);
+  }, [rightTab, activeProject, plannerSnapshot]);
 
   const todayStr = getTodayStr();
 
@@ -477,7 +504,17 @@ export const RightSidebar: React.FC = () => {
           </div>
         )}
 
-        {rightTab === 'ai' && <AiAssistantPanel />}
+        {rightTab === 'ai' && (
+          <Suspense
+            fallback={
+              <div className="py-6 text-center text-[12px]" style={{ color: 'var(--text-soft)' }}>
+                正在加载 AI 助手面板...
+              </div>
+            }
+          >
+            <AiAssistantPanel />
+          </Suspense>
+        )}
       </div>
     </aside>
   );

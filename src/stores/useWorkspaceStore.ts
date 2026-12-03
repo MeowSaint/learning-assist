@@ -155,6 +155,8 @@ const DEFAULT_PREFS: WorkspacePrefs = {
 
 let prefsSaveTimer: ReturnType<typeof setTimeout> | null = null;
 let toastTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingAiChunks: AiStreamChunk[] = [];
+let aiFlushRaf: number | null = null;
 
 function flattenFiles(nodes: FileNode[]): string[] {
   const out: string[] = [];
@@ -863,12 +865,14 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   },
 
   setFileDirty: (relPath, dirty) => {
+    if (Boolean(get().dirtyFiles[relPath]) === dirty) return;
     set((s) => ({
       dirtyFiles: { ...s.dirtyFiles, [relPath]: dirty }
     }));
   },
 
   setLiveNoteContent: (relPath, content) => {
+    if (get().liveNoteContents[relPath] === content) return;
     set((s) => ({
       liveNoteContents: { ...s.liveNoteContents, [relPath]: content }
     }));
@@ -886,7 +890,18 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     get().persistPrefsSoon();
   },
 
-  setCursorStatus: (status) => set({ cursorStatus: status }),
+  setCursorStatus: (status) => {
+    const cur = get().cursorStatus;
+    if (
+      cur.line === status.line &&
+      cur.col === status.col &&
+      cur.words === status.words &&
+      cur.chars === status.chars
+    ) {
+      return;
+    }
+    set({ cursorStatus: status });
+  },
 
   insertQuoteIntoNote: (quoteText) => {
     const state = get();
@@ -1414,31 +1429,59 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   clearAiChat: () => set({ aiMessages: [], aiStreamingRequestId: null }),
 
   handleAiStreamChunk: (chunk) => {
-    set((s) => {
-      const idx = s.aiMessages.findIndex((m) => m.id === chunk.requestId);
-      if (idx === -1) {
-        return chunk.done && s.aiStreamingRequestId === chunk.requestId
-          ? { aiStreamingRequestId: null }
-          : s;
+    pendingAiChunks.push(chunk);
+    const shouldFlushNow = Boolean(chunk.done || chunk.error);
+    const flush = () => {
+      if (aiFlushRaf !== null) {
+        cancelAnimationFrame(aiFlushRaf);
+        aiFlushRaf = null;
       }
-      const next = [...s.aiMessages];
-      const cur = next[idx];
-      next[idx] = {
-        ...cur,
-        content: cur.content + (chunk.deltaContent ?? ''),
-        reasoning: (cur.reasoning ?? '') + (chunk.deltaReasoning ?? ''),
-        usage: chunk.usage ?? cur.usage,
-        model: chunk.model ?? cur.model,
-        error: chunk.error ?? cur.error
-      };
-      return {
-        aiMessages: next,
-        aiStreamingRequestId:
-          chunk.done && s.aiStreamingRequestId === chunk.requestId
-            ? null
-            : s.aiStreamingRequestId
-      };
-    });
+      const batch = pendingAiChunks;
+      pendingAiChunks = [];
+      if (batch.length === 0) return;
+
+      set((s) => {
+        let nextMessages = s.aiMessages;
+        let cloned = false;
+        let nextStreamingId = s.aiStreamingRequestId;
+
+        for (const item of batch) {
+          const idx = nextMessages.findIndex((m) => m.id === item.requestId);
+          if (idx === -1) {
+            if (item.done && nextStreamingId === item.requestId) {
+              nextStreamingId = null;
+            }
+            continue;
+          }
+          if (!cloned) {
+            nextMessages = [...nextMessages];
+            cloned = true;
+          }
+          const cur = nextMessages[idx];
+          nextMessages[idx] = {
+            ...cur,
+            content: cur.content + (item.deltaContent ?? ''),
+            reasoning: (cur.reasoning ?? '') + (item.deltaReasoning ?? ''),
+            usage: item.usage ?? cur.usage,
+            model: item.model ?? cur.model,
+            error: item.error ?? cur.error
+          };
+          if (item.done && nextStreamingId === item.requestId) {
+            nextStreamingId = null;
+          }
+        }
+
+        return cloned || nextStreamingId !== s.aiStreamingRequestId
+          ? { aiMessages: nextMessages, aiStreamingRequestId: nextStreamingId }
+          : s;
+      });
+    };
+
+    if (shouldFlushNow) {
+      flush();
+    } else if (aiFlushRaf === null) {
+      aiFlushRaf = requestAnimationFrame(flush);
+    }
   },
 
   openBrowser: async (url, pane) => {

@@ -13,6 +13,7 @@ import {
   Square,
   X
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
 export const TopBar: React.FC = () => {
@@ -30,7 +31,23 @@ export const TopBar: React.FC = () => {
     setCommandPaletteOpen,
     setSettingsModalOpen,
     setWorkspaceMenuOpen
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      appInfo: s.appInfo,
+      workspaceRoot: s.workspaceRoot,
+      splitEnabled: s.splitEnabled,
+      zenMode: s.zenMode,
+      toggleSplit: s.toggleSplit,
+      toggleZenMode: s.toggleZenMode,
+      openDirectoryDialog: s.openDirectoryDialog,
+      openWorkspace: s.openWorkspace,
+      closeWorkspace: s.closeWorkspace,
+      createSampleWorkspace: s.createSampleWorkspace,
+      setCommandPaletteOpen: s.setCommandPaletteOpen,
+      setSettingsModalOpen: s.setSettingsModalOpen,
+      setWorkspaceMenuOpen: s.setWorkspaceMenuOpen
+    }))
+  );
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 interface GapResizerProps {
   onDragStart?: () => number;
@@ -8,6 +8,8 @@ interface GapResizerProps {
 
 export const GapResizer: React.FC<GapResizerProps> = ({ onDragStart, onDragDelta, title }) => {
   const [dragging, setDragging] = useState(false);
+  const rafRef = useRef<number | null>(null);
+  const latestDxRef = useRef(0);
 
   const handleMouseDown = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -16,10 +18,20 @@ export const GapResizer: React.FC<GapResizerProps> = ({ onDragStart, onDragDelta
     const initialVal = onDragStart ? onDragStart() : 0;
 
     const onMove = (ev: MouseEvent) => {
-      onDragDelta(ev.clientX - startX, initialVal);
+      latestDxRef.current = ev.clientX - startX;
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        onDragDelta(latestDxRef.current, initialVal);
+      });
     };
 
     const onUp = () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+        onDragDelta(latestDxRef.current, initialVal);
+      }
       setDragging(false);
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);

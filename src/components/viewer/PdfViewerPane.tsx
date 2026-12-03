@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as pdfjsLib from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { TextLayer, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import {
@@ -13,6 +13,7 @@ import {
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import { useWorkspaceStore, type PaneId } from '../../stores/useWorkspaceStore';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = new URL(
@@ -46,115 +47,148 @@ interface OutlineItem {
   items: OutlineItem[];
 }
 
-const PdfPageView: React.FC<PdfPageViewProps> = ({
-  pdfDoc,
-  pageNumber,
-  scale,
-  searchQuery,
-  annotationCount,
-  onVisible,
-  onTextSelected,
-  onDoubleClick
-}) => {
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const textLayerRef = useRef<HTMLDivElement | null>(null);
-  const [size, setSize] = useState<{ w: number; h: number }>({ w: 595 * scale, h: 842 * scale });
-  const [isVisible, setIsVisible] = useState(false);
+const PdfPageView: React.FC<PdfPageViewProps> = React.memo(
+  ({
+    pdfDoc,
+    pageNumber,
+    scale,
+    searchQuery,
+    annotationCount,
+    onVisible,
+    onTextSelected,
+    onDoubleClick
+  }) => {
+    const wrapRef = useRef<HTMLDivElement | null>(null);
+    const canvasRef = useRef<HTMLCanvasElement | null>(null);
+    const textLayerRef = useRef<HTMLDivElement | null>(null);
+    const [size, setSize] = useState<{ w: number; h: number }>({ w: 595 * scale, h: 842 * scale });
+    const [inWindow, setInWindow] = useState(false);
+    const [textRenderedSeq, setTextRenderedSeq] = useState(0);
 
-  useEffect(() => {
-    const el = wrapRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setIsVisible(true);
-            onVisible(pageNumber);
+    useEffect(() => {
+      const el = wrapRef.current;
+      if (!el) return;
+
+      const windowObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            setInWindow(entry.isIntersecting);
           }
-        }
-      },
-      { threshold: 0.25 }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [pageNumber, onVisible]);
+        },
+        { rootMargin: '600px 0px', threshold: 0.01 }
+      );
 
-  useEffect(() => {
-    if (!isVisible) return;
-    let cancelled = false;
-    let renderTask: RenderTask | null = null;
-    let textLayerInstance: TextLayer | null = null;
-
-    void (async () => {
-      try {
-        const page = await pdfDoc.getPage(pageNumber);
-        if (cancelled) return;
-
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const viewport = page.getViewport({ scale });
-        setSize({ w: viewport.width, h: viewport.height });
-
-        const canvas = canvasRef.current;
-        const textDiv = textLayerRef.current;
-        if (!canvas || !textDiv) return;
-
-        canvas.width = Math.floor(viewport.width * dpr);
-        canvas.height = Math.floor(viewport.height * dpr);
-        canvas.style.width = `${viewport.width}px`;
-        canvas.style.height = `${viewport.height}px`;
-
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined;
-        renderTask = page.render({
-          canvas,
-          canvasContext: ctx,
-          viewport,
-          transform
-        });
-        await renderTask.promise;
-        if (cancelled) return;
-
-        textDiv.innerHTML = '';
-        textDiv.style.width = `${viewport.width}px`;
-        textDiv.style.height = `${viewport.height}px`;
-        textDiv.style.setProperty('--scale-factor', String(scale));
-        textDiv.style.setProperty('--total-scale-factor', String(scale));
-
-        const textContent = await page.getTextContent();
-        if (cancelled) return;
-
-        textLayerInstance = new TextLayer({
-          textContentSource: textContent,
-          container: textDiv,
-          viewport
-        });
-        await textLayerInstance.render();
-
-        // Highlight search matches in textLayer spans
-        const q = searchQuery.trim().toLowerCase();
-        if (q && !cancelled) {
-          const spans = textDiv.querySelectorAll('span');
-          spans.forEach((sp) => {
-            if ((sp.textContent || '').toLowerCase().includes(q)) {
-              sp.style.backgroundColor = 'rgba(250, 204, 21, 0.55)';
-              sp.style.borderRadius = '2px';
+      const visibleObserver = new IntersectionObserver(
+        (entries) => {
+          for (const entry of entries) {
+            if (entry.isIntersecting) {
+              onVisible(pageNumber);
             }
-          });
-        }
-      } catch {
-        // Ignore cancelled render task errors
-      }
-    })();
+          }
+        },
+        { threshold: 0.35 }
+      );
 
-    return () => {
-      cancelled = true;
-      renderTask?.cancel();
-      textLayerInstance?.cancel();
-    };
-  }, [pdfDoc, pageNumber, scale, isVisible, searchQuery]);
+      windowObserver.observe(el);
+      visibleObserver.observe(el);
+      return () => {
+        windowObserver.disconnect();
+        visibleObserver.disconnect();
+      };
+    }, [pageNumber, onVisible]);
+
+    useEffect(() => {
+      const canvas = canvasRef.current;
+      const textDiv = textLayerRef.current;
+      if (!inWindow) {
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+        }
+        if (textDiv) {
+          textDiv.innerHTML = '';
+        }
+        return;
+      }
+
+      let cancelled = false;
+      let renderTask: RenderTask | null = null;
+      let textLayerInstance: TextLayer | null = null;
+
+      void (async () => {
+        try {
+          const page = await pdfDoc.getPage(pageNumber);
+          if (cancelled) return;
+
+          const dpr = Math.min(window.devicePixelRatio || 1, 2);
+          const viewport = page.getViewport({ scale });
+          setSize({ w: viewport.width, h: viewport.height });
+
+          if (!canvas || !textDiv) return;
+
+          canvas.width = Math.floor(viewport.width * dpr);
+          canvas.height = Math.floor(viewport.height * dpr);
+          canvas.style.width = `${viewport.width}px`;
+          canvas.style.height = `${viewport.height}px`;
+
+          const ctx = canvas.getContext('2d');
+          if (!ctx) return;
+
+          const transform = dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : undefined;
+          renderTask = page.render({
+            canvas,
+            canvasContext: ctx,
+            viewport,
+            transform
+          });
+          await renderTask.promise;
+          if (cancelled) return;
+
+          textDiv.innerHTML = '';
+          textDiv.style.width = `${viewport.width}px`;
+          textDiv.style.height = `${viewport.height}px`;
+          textDiv.style.setProperty('--scale-factor', String(scale));
+          textDiv.style.setProperty('--total-scale-factor', String(scale));
+
+          const textContent = await page.getTextContent();
+          if (cancelled) return;
+
+          textLayerInstance = new TextLayer({
+            textContentSource: textContent,
+            container: textDiv,
+            viewport
+          });
+          await textLayerInstance.render();
+          if (!cancelled) {
+            setTextRenderedSeq((n) => n + 1);
+          }
+        } catch {
+          // Ignore cancelled render task errors
+        }
+      })();
+
+      return () => {
+        cancelled = true;
+        renderTask?.cancel();
+        textLayerInstance?.cancel();
+      };
+    }, [pdfDoc, pageNumber, scale, inWindow]);
+
+    // Highlight search matches without re-rendering canvas bitmap
+    useEffect(() => {
+      if (!inWindow || !textLayerRef.current) return;
+      const q = searchQuery.trim().toLowerCase();
+      const spans = textLayerRef.current.querySelectorAll('span');
+      spans.forEach((sp) => {
+        if (q && (sp.textContent || '').toLowerCase().includes(q)) {
+          sp.style.backgroundColor = 'rgba(250, 204, 21, 0.55)';
+          sp.style.borderRadius = '2px';
+        } else if (sp.style.backgroundColor) {
+          sp.style.backgroundColor = '';
+          sp.style.borderRadius = '';
+        }
+      });
+    }, [searchQuery, textRenderedSeq, inWindow]);
 
   const handleMouseUp = () => {
     const sel = window.getSelection();
@@ -199,8 +233,9 @@ const PdfPageView: React.FC<PdfPageViewProps> = ({
         {annotationCount > 0 ? ` · ${annotationCount} 批注` : ''}
       </div>
     </div>
-  );
-};
+    );
+  }
+);
 
 export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
   paneId,
@@ -211,27 +246,42 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
   onPageDoubleClick
 }) => {
   const {
-    settings,
-    pdfTargetPages,
-    annotationsByPdf,
+    defaultPdfScale,
+    defaultHighlightColor,
+    targetRecordStore,
+    annotations,
     setActivePane,
     insertQuoteIntoNote,
     addPdfAnnotation,
     loadAnnotationsForPdf,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      defaultPdfScale: s.settings.reader.defaultPdfScale,
+      defaultHighlightColor: s.settings.reader.defaultHighlightColor,
+      targetRecordStore: s.pdfTargetPages[relPath],
+      annotations: s.annotationsByPdf[relPath] ?? [],
+      setActivePane: s.setActivePane,
+      insertQuoteIntoNote: s.insertQuoteIntoNote,
+      addPdfAnnotation: s.addPdfAnnotation,
+      loadAnnotationsForPdf: s.loadAnnotationsForPdf,
+      showToast: s.showToast
+    }))
+  );
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pageTextCacheRef = useRef<Map<number, string>>(new Map());
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
   const [numPages, setNumPages] = useState(0);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageInput, setPageInput] = useState('1');
-  const [scale, setScale] = useState(() => settings.reader.defaultPdfScale);
+  const [scale, setScale] = useState(() => defaultPdfScale);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showOutline, setShowOutline] = useState(false);
   const [outline, setOutline] = useState<OutlineItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [matchingPages, setMatchingPages] = useState<number[]>([]);
   const [selectionPopup, setSelectionPopup] = useState<{
     page: number;
@@ -240,7 +290,19 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
     y: number;
   } | null>(null);
 
-  const annotations = annotationsByPdf[relPath] ?? [];
+  const annCountByPage = useMemo(() => {
+    const map = new Map<number, number>();
+    if (sourceKind !== 'workspace') return map;
+    for (const a of annotations) {
+      map.set(a.page, (map.get(a.page) ?? 0) + 1);
+    }
+    return map;
+  }, [annotations, sourceKind]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedSearchQuery(searchQuery), 220);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     if (sourceKind === 'workspace') {
@@ -270,6 +332,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
           return;
         }
         setPdfDoc(loadedDoc);
+        pageTextCacheRef.current.clear();
         setNumPages(loadedDoc.numPages);
         setCurrentPage(1);
         setPageInput('1');
@@ -337,7 +400,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
   );
 
   // Jump when external anchor link or SyncTeX triggers target page
-  const targetRecord = overridePage ?? pdfTargetPages[relPath];
+  const targetRecord = overridePage ?? targetRecordStore;
   useEffect(() => {
     if (!targetRecord || !pdfDoc) return;
     const t = setTimeout(() => {
@@ -346,9 +409,9 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
     return () => clearTimeout(t);
   }, [targetRecord, pdfDoc, scrollToPage]);
 
-  // Search matching pages inside PDF
+  // Search matching pages inside PDF with per-page text cache
   useEffect(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = debouncedSearchQuery.trim().toLowerCase();
     if (!q || !pdfDoc) {
       setMatchingPages([]);
       return;
@@ -358,12 +421,16 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
       const matched: number[] = [];
       for (let p = 1; p <= pdfDoc.numPages; p++) {
         if (cancelled) return;
-        const page = await pdfDoc.getPage(p);
-        const tc = await page.getTextContent();
-        const combined = tc.items
-          .map((it) => ('str' in it ? it.str : ''))
-          .join(' ')
-          .toLowerCase();
+        let combined = pageTextCacheRef.current.get(p);
+        if (combined === undefined) {
+          const page = await pdfDoc.getPage(p);
+          const tc = await page.getTextContent();
+          combined = tc.items
+            .map((it) => ('str' in it ? it.str : ''))
+            .join(' ')
+            .toLowerCase();
+          pageTextCacheRef.current.set(p, combined);
+        }
         if (combined.includes(q)) matched.push(p);
       }
       if (!cancelled) {
@@ -374,7 +441,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [searchQuery, pdfDoc, scrollToPage]);
+  }, [debouncedSearchQuery, pdfDoc, scrollToPage]);
 
   const handleVisible = useCallback((pageNum: number) => {
     setCurrentPage(pageNum);
@@ -589,12 +656,8 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
                 pdfDoc={pdfDoc}
                 pageNumber={pageNum}
                 scale={scale}
-                searchQuery={searchQuery}
-                annotationCount={
-                  sourceKind === 'workspace'
-                    ? annotations.filter((a) => a.page === pageNum).length
-                    : 0
-                }
+                searchQuery={debouncedSearchQuery}
+                annotationCount={annCountByPage.get(pageNum) ?? 0}
                 onVisible={handleVisible}
                 onTextSelected={handleTextSelected}
                 onDoubleClick={onPageDoubleClick}
@@ -636,7 +699,7 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
                 page: selectionPopup.page,
                 text: selectionPopup.text,
                 comment: '',
-                color: settings.reader.defaultHighlightColor
+                color: defaultHighlightColor
               });
               setSelectionPopup(null);
               window.getSelection()?.removeAllRanges();

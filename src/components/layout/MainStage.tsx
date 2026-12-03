@@ -1,38 +1,65 @@
-import React, { useRef } from 'react';
+import React, { Suspense, useRef } from 'react';
 import { CalendarCheck, FileText, Globe, Plus, X } from 'lucide-react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   BROWSER_TAB_ID,
   PLANNER_TAB_ID,
   useWorkspaceStore,
   type PaneId
 } from '../../stores/useWorkspaceStore';
-import { BrowserPane } from '../browser/BrowserPane';
-import { LatexEditorPane } from '../editor/LatexEditorPane';
 import { MarkdownEditorPane } from '../editor/MarkdownEditorPane';
-import { PlannerPane } from '../planner/PlannerPane';
-import { OfficeViewerPane } from '../viewer/OfficeViewerPane';
-import { PdfViewerPane } from '../viewer/PdfViewerPane';
 import { GapResizer } from './GapResizer';
+
+const BrowserPane = React.lazy(() =>
+  import('../browser/BrowserPane').then((m) => ({ default: m.BrowserPane }))
+);
+const LatexEditorPane = React.lazy(() =>
+  import('../editor/LatexEditorPane').then((m) => ({ default: m.LatexEditorPane }))
+);
+const PlannerPane = React.lazy(() =>
+  import('../planner/PlannerPane').then((m) => ({ default: m.PlannerPane }))
+);
+const OfficeViewerPane = React.lazy(() =>
+  import('../viewer/OfficeViewerPane').then((m) => ({ default: m.OfficeViewerPane }))
+);
+const PdfViewerPane = React.lazy(() =>
+  import('../viewer/PdfViewerPane').then((m) => ({ default: m.PdfViewerPane }))
+);
+
+const PaneLoadingFallback: React.FC<{ label: string }> = ({ label }) => (
+  <div className="flex-1 flex items-center justify-center text-[12.5px]" style={{ color: 'var(--text-soft)' }}>
+    正在加载{label}...
+  </div>
+);
 
 interface PaneCardProps {
   paneId: PaneId;
   style?: React.CSSProperties;
 }
 
-const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
+const PaneCard: React.FC<PaneCardProps> = React.memo(({ paneId, style }) => {
   const {
-    panes,
-    activePane,
+    pane,
+    isActive,
     dirtyFiles,
     setActivePane,
     openFile,
     closeTab,
     refreshTree,
     showToast
-  } = useWorkspaceStore();
+  } = useWorkspaceStore(
+    useShallow((s) => ({
+      pane: s.panes[paneId],
+      isActive: s.activePane === paneId,
+      dirtyFiles: s.dirtyFiles,
+      setActivePane: s.setActivePane,
+      openFile: s.openFile,
+      closeTab: s.closeTab,
+      refreshTree: s.refreshTree,
+      showToast: s.showToast
+    }))
+  );
 
-  const pane = panes[paneId];
-  const isActive = activePane === paneId;
   const activeTab = pane.activeTab;
 
   const handleQuickCreateNote = async () => {
@@ -147,24 +174,40 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
           </p>
         </div>
       ) : activeTab === PLANNER_TAB_ID ? (
-        <PlannerPane paneId={paneId} />
+        <Suspense fallback={<PaneLoadingFallback label="学习规划工作台" />}>
+          <PlannerPane paneId={paneId} />
+        </Suspense>
       ) : activeTab === BROWSER_TAB_ID ? (
-        <BrowserPane paneId={paneId} />
+        <Suspense fallback={<PaneLoadingFallback label="内置学习浏览器" />}>
+          <BrowserPane paneId={paneId} />
+        </Suspense>
       ) : activeTab.toLowerCase().endsWith('.pdf') ? (
-        <PdfViewerPane paneId={paneId} relPath={activeTab} />
+        <Suspense fallback={<PaneLoadingFallback label="PDF 阅读器" />}>
+          <PdfViewerPane paneId={paneId} relPath={activeTab} />
+        </Suspense>
       ) : activeTab.toLowerCase().endsWith('.tex') ? (
-        <LatexEditorPane paneId={paneId} relPath={activeTab} />
+        <Suspense fallback={<PaneLoadingFallback label="LaTeX 编辑器" />}>
+          <LatexEditorPane paneId={paneId} relPath={activeTab} />
+        </Suspense>
       ) : /\.(docx|pptx|ppt)$/i.test(activeTab) ? (
-        <OfficeViewerPane paneId={paneId} relPath={activeTab} />
+        <Suspense fallback={<PaneLoadingFallback label="Office 阅读器" />}>
+          <OfficeViewerPane paneId={paneId} relPath={activeTab} />
+        </Suspense>
       ) : (
         <MarkdownEditorPane paneId={paneId} relPath={activeTab} />
       )}
     </section>
   );
-};
+});
 
 export const MainStage: React.FC = () => {
-  const { splitEnabled, splitRatio, setSplitRatio } = useWorkspaceStore();
+  const { splitEnabled, splitRatio, setSplitRatio } = useWorkspaceStore(
+    useShallow((s) => ({
+      splitEnabled: s.splitEnabled,
+      splitRatio: s.splitRatio,
+      setSplitRatio: s.setSplitRatio
+    }))
+  );
   const stageRef = useRef<HTMLElement | null>(null);
 
   return (
