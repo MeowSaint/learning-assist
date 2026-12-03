@@ -13,9 +13,13 @@ const resultJson = path.join(tmpDir, 'result.json');
 
 const runnerSource = `
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { DbService } from ${JSON.stringify(path.resolve('electron/services/dbService.ts'))};
+import { SecretStore } from ${JSON.stringify(path.resolve('electron/services/secretService.ts'))};
+import { AiService } from ${JSON.stringify(path.resolve('electron/services/ai/aiService.ts'))};
+import { htmlToClippedMarkdown, saveClippedMarkdown } from ${JSON.stringify(path.resolve('electron/services/webClipper.ts'))};
 import {
   buildFileTree,
   createFileEntry,
@@ -34,6 +38,7 @@ import { createSampleWorkspace } from ${JSON.stringify(path.resolve('electron/se
 import {
   DEFAULT_APP_SETTINGS,
   loadAppSettings,
+  mergeAppSettings,
   resetAppSettings,
   updateAppSettings
 } from ${JSON.stringify(path.resolve('electron/services/settingsService.ts'))};
@@ -322,6 +327,172 @@ async function run() {
   db.deleteProject(proj.id);
   const afterDeleteSnap = db.getPlannerSnapshot();
   assert.equal(afterDeleteSnap.tasks.filter((t) => t.projectId === proj.id).length, 0, 'CASCADE delete cleaned up project tasks');
+
+  // 13. Verify Phase 4: SecretStore encryption, settings validation, Bookmarks v3, WebClipper & Dual AI SSE
+  const secretPathSafe = path.join(path.dirname(vault), 'secrets-safe.json');
+  const xorAdapter = {
+    isEncryptionAvailable: () => true,
+    encryptString: (plain: string) => Buffer.from(Buffer.from(plain, 'utf8').map((b) => b ^ 0x5a)),
+    decryptString: (buf: Buffer) => Buffer.from(buf.map((b) => b ^ 0x5a)).toString('utf8')
+  };
+  const safeStore = new SecretStore(secretPathSafe, xorAdapter);
+  const safeStatus = await safeStore.setSecret('deepseek', 'sk-secret-phase4-9876');
+  assert.equal(safeStatus.encryptionBackend, 'safeStorage');
+  assert.equal(safeStatus.deepseekHasKey, true);
+  assert.ok(!fs.readFileSync(secretPathSafe, 'utf8').includes('sk-secret-phase4-9876'), 'Secret not stored as plaintext');
+  assert.equal(await safeStore.getSecret('deepseek'), 'sk-secret-phase4-9876');
+  const clearedStatus = await safeStore.setSecret('deepseek', '');
+  assert.equal(clearedStatus.deepseekHasKey, false);
+
+  const fallbackPath = path.join(path.dirname(vault), 'secrets-fallback.json');
+  const fallbackStore = new SecretStore(fallbackPath);
+  const fbStatus = await fallbackStore.setSecret('magpie', 'mp-token-abc12345');
+  assert.equal(fbStatus.encryptionBackend, 'fallback');
+  assert.ok(!fs.readFileSync(fallbackPath, 'utf8').includes('mp-token-abc12345'), 'Fallback secret encrypted');
+  assert.equal(await fallbackStore.getSecret('magpie'), 'mp-token-abc12345');
+
+  const clampedAiSettings = mergeAppSettings(DEFAULT_APP_SETTINGS, {
+    ai: { temperature: 99, maxTokens: 32, deepseekBaseUrl: 'http://127.0.0.1:9999/' },
+    browser: { clipsSubfolder: '../my_clips/' }
+  });
+  assert.equal(clampedAiSettings.ai.temperature, 2);
+  assert.equal(clampedAiSettings.ai.maxTokens, 256);
+  assert.equal(clampedAiSettings.ai.deepseekBaseUrl, 'http://127.0.0.1:9999');
+
+  // Bookmarks CRUD (schema v3)
+  db.seedDefaultBookmarksIfEmpty();
+  const initBookmarks = db.listBookmarks();
+  assert.ok(initBookmarks.length >= 4, 'Default bookmarks seeded');
+  const addedBm = db.addBookmark('DeepSeek Docs', 'https://api-docs.deepseek.com');
+  assert.ok(db.listBookmarks().some((b) => b.id === addedBm.id));
+  db.deleteBookmark(addedBm.id);
+  assert.ok(!db.listBookmarks().some((b) => b.id === addedBm.id));
+
+  // Web Clipper HTML -> Markdown + FTS5 indexing
+  const sampleHtml = '<html><body><nav>Menu</nav><article><h1>光谱定理讲义</h1><p>实对称矩阵具有<b>正交</b>特征向量，详见 <a href="/paper.pdf">论文原文</a>。</p><pre><code class="language-python">import numpy as np\\nprint(1)</code></pre></article><footer>Copyright</footer></body></html>';
+  const clippedMd = htmlToClippedMarkdown(sampleHtml, {
+    title: '光谱定理讲义',
+    url: 'https://example.com/math/spectral',
+    clippedAt: '2026-12-03T10:00:00.000Z'
+  });
+  assert.ok(clippedMd.includes('source_url: https://example.com/math/spectral'));
+  assert.ok(clippedMd.includes('# 光谱定理讲义'));
+  assert.ok(clippedMd.includes('[论文原文](https://example.com/paper.pdf)'));
+  assert.ok(clippedMd.includes('\`\`\`python'));
+  assert.ok(!clippedMd.includes('Copyright'));
+  const savedClip = await saveClippedMarkdown(vault, 'clips', '光谱定理讲义', 'https://example.com/math/spectral', clippedMd);
+  assert.equal(savedClip.relPath, 'clips/光谱定理讲义.md');
+  await db.upsertFile(vault, savedClip.relPath);
+  const clipHits = db.search('光谱定理讲义');
+  assert.ok(clipHits.some((h) => h.relPath === savedClip.relPath), 'Clipped markdown indexed by FTS5');
+
+  // Mock OpenAI-compatible server for DeepSeek (reasoner + cost) & Magpie (dynamic models + offline)
+  const mockServer = http.createServer((req, res) => {
+    if (req.url === '/v1/models') {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        data: [
+          { id: 'magpie-claude-sonnet', owned_by: 'anthropic' },
+          { id: 'deepseek-reasoner', owned_by: 'deepseek' },
+          { id: 'deepseek-chat', owned_by: 'deepseek' }
+        ]
+      }));
+      return;
+    }
+    if (req.url === '/v1/chat/completions' && req.method === 'POST') {
+      let body = '';
+      req.on('data', (d) => { body += d; });
+      req.on('end', () => {
+        const parsed = JSON.parse(body || '{}');
+        res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8' });
+        if (parsed.messages?.some((m: any) => String(m.content).includes('TRIGGER_ABORT'))) {
+          res.write('data: {"choices":[{"delta":{"content":"part1"}}]}\\n\\n');
+          setTimeout(() => {
+            if (!res.writableEnded) {
+              res.write('data: {"choices":[{"delta":{"content":"part2"}}]}\\n\\n');
+              res.end('data: [DONE]\\n\\n');
+            }
+          }, 5000);
+          return;
+        }
+        res.write('data: {"model":"deepseek-reasoner","choices":[{"delta":{"reasoning_content":"先验证对称性："}}]}\\n\\n');
+        res.write('data: {"model":"deepseek-reasoner","choices":[{"delta":{"content":"结论为 **正交对角化**。"}}]}\\n\\n');
+        res.write('data: {"model":"deepseek-reasoner","choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":200,"total_tokens":1200,"prompt_cache_hit_tokens":400,"prompt_cache_miss_tokens":600}}\\n\\n');
+        res.end('data: [DONE]\\n\\n');
+      });
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+
+  await new Promise<void>((resolve) => mockServer.listen(0, '127.0.0.1', resolve));
+  const addr = mockServer.address() as { port: number };
+  const mockBase = \`http://127.0.0.1:\${addr.port}/v1\`;
+
+  try {
+    const aiSecretPath = path.join(path.dirname(vault), 'secrets-ai.json');
+    const aiSecStore = new SecretStore(aiSecretPath);
+    await aiSecStore.setSecret('deepseek', 'sk-mock-ds');
+    const aiSvc = new AiService(aiSecStore);
+
+    const mockSettings = mergeAppSettings(DEFAULT_APP_SETTINGS, {
+      ai: { deepseekBaseUrl: mockBase, magpieBaseUrl: mockBase }
+    });
+
+    const dsHealth = await aiSvc.checkHealth('deepseek', mockSettings);
+    assert.equal(dsHealth.ok, true, 'DeepSeek mock health check passed: ' + dsHealth.error);
+
+    const mpHealth = await aiSvc.checkHealth('magpie', mockSettings);
+    assert.equal(mpHealth.ok, true, 'Magpie mock health check passed: ' + mpHealth.error);
+    assert.equal(mpHealth.modelsCount, 3);
+
+    const mpModels = await aiSvc.listModels('magpie', mockSettings);
+    assert.ok(mpModels.some((m) => m.id === 'magpie-claude-sonnet'));
+    assert.ok(mpModels.find((m) => m.id === 'deepseek-reasoner')?.supportsReasoning === true);
+
+    const offlineSettings = mergeAppSettings(DEFAULT_APP_SETTINGS, {
+      ai: { magpieBaseUrl: 'http://127.0.0.1:1/v1' }
+    });
+    const offlineHealth = await aiSvc.checkHealth('magpie', offlineSettings);
+    assert.equal(offlineHealth.ok, false, 'Closed port reports Magpie offline');
+
+    const dsChunks: any[] = [];
+    await aiSvc.startStream(
+      {
+        requestId: 'smoke_ds_1',
+        provider: 'deepseek',
+        model: 'deepseek-reasoner',
+        messages: [{ role: 'user', content: '解释谱定理' }]
+      },
+      mockSettings,
+      (c) => dsChunks.push(c)
+    );
+    const fullReasoning = dsChunks.map((c) => c.deltaReasoning ?? '').join('');
+    const fullContent = dsChunks.map((c) => c.deltaContent ?? '').join('');
+    const lastUsage = dsChunks.find((c) => c.usage)?.usage;
+    assert.ok(fullReasoning.includes('先验证对称性'), 'Reasoning stream extracted');
+    assert.ok(fullContent.includes('正交对角化'), 'Content stream extracted');
+    assert.ok(lastUsage && lastUsage.estimatedCostCny > 0, 'DeepSeek usage & cost computed');
+    assert.equal(dsChunks[dsChunks.length - 1].done, true);
+
+    const abortChunks: any[] = [];
+    const abortPromise = aiSvc.startStream(
+      {
+        requestId: 'smoke_abort_1',
+        provider: 'magpie',
+        model: 'magpie-claude-sonnet',
+        messages: [{ role: 'user', content: 'TRIGGER_ABORT' }]
+      },
+      mockSettings,
+      (c) => abortChunks.push(c)
+    );
+    setTimeout(() => aiSvc.abortStream('smoke_abort_1'), 80);
+    await abortPromise;
+    assert.equal(abortChunks[abortChunks.length - 1]?.done, true, 'Aborted stream still terminates with done=true');
+  } finally {
+    mockServer.close();
+  }
 
   db.close();
   fs.writeFileSync(${JSON.stringify(resultJson)}, JSON.stringify({ ok: true, count, texCompiled, officeConverted }));

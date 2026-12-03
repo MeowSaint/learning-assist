@@ -4,6 +4,7 @@ import path from 'node:path';
 import * as sqlite from 'node:sqlite';
 import type {
   BacklinkItem,
+  BrowserBookmark,
   CreateMilestoneInput,
   CreateProjectInput,
   CreateTaskInput,
@@ -253,6 +254,25 @@ export class DbService {
       `);
       db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
         2,
+        Date.now()
+      );
+    }
+
+    const v3Applied = db
+      .prepare('SELECT version FROM schema_migrations WHERE version = 3')
+      .get();
+
+    if (!v3Applied) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS browser_bookmarks (
+          id TEXT PRIMARY KEY,
+          title TEXT NOT NULL,
+          url TEXT NOT NULL UNIQUE,
+          created_at INTEGER NOT NULL
+        );
+      `);
+      db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(
+        3,
         Date.now()
       );
     }
@@ -1100,6 +1120,67 @@ export class DbService {
     );
     for (const s of sessionRows) {
       insertSes.run(s.id, project.id, s.taskId, `${addDays(todayStr, s.dayOffset)}T19:00:00.000Z`, s.mins);
+    }
+  }
+
+  listBookmarks(): BrowserBookmark[] {
+    const db = this.getDb();
+    const rows = db
+      .prepare('SELECT id, title, url, created_at FROM browser_bookmarks ORDER BY created_at DESC')
+      .all();
+    return rows.map((r) => ({
+      id: String(r.id),
+      title: String(r.title),
+      url: String(r.url),
+      createdAt: Number(r.created_at)
+    }));
+  }
+
+  addBookmark(title: string, url: string): BrowserBookmark {
+    const db = this.getDb();
+    const cleanUrl = url.trim();
+    if (!cleanUrl) throw new Error('书签 URL 不能为空');
+    const cleanTitle = title.trim() || cleanUrl;
+    const now = Date.now();
+    const existing = db
+      .prepare('SELECT id FROM browser_bookmarks WHERE url = ?')
+      .get(cleanUrl);
+
+    if (existing?.id) {
+      const id = String(existing.id);
+      db.prepare('UPDATE browser_bookmarks SET title = ?, created_at = ? WHERE id = ?').run(
+        cleanTitle,
+        now,
+        id
+      );
+      return { id, title: cleanTitle, url: cleanUrl, createdAt: now };
+    }
+
+    const id = `bm_${crypto.randomUUID().slice(0, 12)}`;
+    db.prepare(
+      'INSERT INTO browser_bookmarks (id, title, url, created_at) VALUES (?, ?, ?, ?)'
+    ).run(id, cleanTitle, cleanUrl, now);
+    return { id, title: cleanTitle, url: cleanUrl, createdAt: now };
+  }
+
+  deleteBookmark(id: string): void {
+    const db = this.getDb();
+    db.prepare('DELETE FROM browser_bookmarks WHERE id = ?').run(id);
+  }
+
+  seedDefaultBookmarksIfEmpty(): void {
+    const db = this.getDb();
+    const row = db.prepare('SELECT COUNT(*) AS cnt FROM browser_bookmarks').get();
+    if (Number(row?.cnt ?? 0) > 0) return;
+
+    const defaults = [
+      { title: 'arXiv 预印本', url: 'https://arxiv.org' },
+      { title: 'MDN Web Docs', url: 'https://developer.mozilla.org' },
+      { title: 'Wikipedia', url: 'https://en.wikipedia.org' },
+      { title: 'GitHub', url: 'https://github.com' }
+    ];
+    for (const item of defaults) {
+      this.addBookmark(item.title, item.url);
     }
   }
 }

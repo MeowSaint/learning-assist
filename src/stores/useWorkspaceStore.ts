@@ -1,8 +1,19 @@
 import { create } from 'zustand';
 import type {
+  AiHealthResult,
+  AiMessage,
+  AiModelInfo,
+  AiProviderId,
+  AiSecretStatus,
+  AiStreamChunk,
+  AiUsage,
   AppInfo,
   AppSettings,
   AppSettingsPatch,
+  BrowserBookmark,
+  BrowserDownloadItem,
+  BrowserSelectionEvent,
+  BrowserTabState,
   CreateMilestoneInput,
   CreateProjectInput,
   CreateTaskInput,
@@ -32,8 +43,22 @@ import {
 } from '../utils/progressEngine';
 
 export const PLANNER_TAB_ID = '__planner__';
+export const BROWSER_TAB_ID = '__browser__';
 export type PaneId = 'left' | 'right';
 export type PlannerSubView = 'tree' | 'kanban' | 'gantt' | 'dashboard';
+
+export interface AiChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  reasoning?: string;
+  usage?: AiUsage;
+  model?: string;
+  provider?: AiProviderId;
+  contextLabels?: string[];
+  error?: string;
+  createdAt: number;
+}
 
 const EMPTY_PLANNER_SNAPSHOT: PlannerSnapshot = {
   projects: [],
@@ -91,6 +116,22 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
     customTexBinDir: '',
     customSofficePath: '',
     officeDefaultView: 'auto'
+  },
+  ai: {
+    activeProvider: 'deepseek',
+    deepseekBaseUrl: 'https://api.deepseek.com',
+    deepseekModel: 'deepseek-chat',
+    magpieBaseUrl: 'http://127.0.0.1:3425/v1',
+    magpieModel: '',
+    temperature: 0.7,
+    maxTokens: 4096,
+    systemPrompt:
+      '你是 learningAssist 内置的学术与深度学习助手。请使用清晰的结构化 Markdown 与 LaTeX 数学公式（$...$ / $$...$$）作答，注重推导严谨性与可落地建议。'
+  },
+  browser: {
+    homeUrl: 'https://arxiv.org',
+    downloadSubfolder: 'resources',
+    clipsSubfolder: 'clips'
   }
 };
 
@@ -152,6 +193,7 @@ export interface WorkspaceStoreState {
   leftTab: LeftSidebarTab;
   rightTab: RightSidebarTab;
   commandPaletteOpen: boolean;
+  workspaceMenuOpen: boolean;
 
   // Panes & Tabs
   activePane: PaneId;
@@ -185,6 +227,20 @@ export interface WorkspaceStoreState {
   focusedTaskId: string | null;
   plannerView: PlannerSubView;
 
+  // Phase 4: AI Dual-Channel & Built-in Browser
+  aiSecretStatus: AiSecretStatus | null;
+  aiHealth: Record<AiProviderId, AiHealthResult | null>;
+  aiModels: Record<AiProviderId, AiModelInfo[]>;
+  aiMessages: AiChatMessage[];
+  aiStreamingRequestId: string | null;
+  aiSelectionContext: { text: string; source: string } | null;
+  aiDraftPrompt: string;
+
+  browserTabs: BrowserTabState[];
+  activeBrowserTabId: string | null;
+  browserBookmarks: BrowserBookmark[];
+  browserDownloads: BrowserDownloadItem[];
+
   // Toast
   toastMessage: string | null;
 
@@ -210,6 +266,7 @@ export interface WorkspaceStoreState {
   setLeftTab: (tab: LeftSidebarTab) => void;
   setRightTab: (tab: RightSidebarTab) => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setWorkspaceMenuOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
   updateSettings: (patch: AppSettingsPatch) => Promise<void>;
   resetSettings: () => Promise<void>;
@@ -265,6 +322,31 @@ export interface WorkspaceStoreState {
   rebalanceByVelocity: (projectId: string) => Promise<void>;
   logStudySession: (input: LogSessionInput) => Promise<void>;
 
+  // Phase 4 Actions: AI & Browser
+  refreshAiStatus: () => Promise<void>;
+  setAiSecret: (provider: AiProviderId, secret: string) => Promise<void>;
+  checkAiHealth: (provider: AiProviderId) => Promise<AiHealthResult>;
+  refreshAiModels: (provider: AiProviderId) => Promise<AiModelInfo[]>;
+  setAiSelectionContext: (ctx: { text: string; source: string } | null) => void;
+  setAiDraftPrompt: (prompt: string) => void;
+  askAiWithSelection: (text: string, source: string, presetPrompt?: string) => void;
+  sendAiMessage: (
+    userText: string,
+    contextBlocks: Array<{ label: string; content: string }>
+  ) => Promise<void>;
+  abortAiMessage: () => Promise<void>;
+  clearAiChat: () => void;
+  handleAiStreamChunk: (chunk: AiStreamChunk) => void;
+
+  openBrowser: (url?: string, pane?: PaneId) => Promise<void>;
+  loadBrowserBookmarks: () => Promise<void>;
+  addBrowserBookmark: (title: string, url: string) => Promise<void>;
+  deleteBrowserBookmark: (id: string) => Promise<void>;
+  clipCurrentWebPage: (clipsDirRel?: string) => Promise<void>;
+  applyBrowserTabs: (tabs: BrowserTabState[], activeTabId: string | null) => void;
+  applyBrowserDownload: (item: BrowserDownloadItem) => void;
+  handleBrowserSelectionAction: (ev: BrowserSelectionEvent) => void;
+
   showToast: (msg: string) => void;
   persistPrefsSoon: () => void;
 }
@@ -276,18 +358,28 @@ function hydrateResult(
 ) {
   const existingSet = new Set(flattenFiles(res.tree));
   const filterExisting = (tabs: string[]) =>
-    tabs.filter((t) => t === PLANNER_TAB_ID || existingSet.has(t));
+    tabs.filter((t) => t === PLANNER_TAB_ID || t === BROWSER_TAB_ID || existingSet.has(t));
 
   const leftTabs = filterExisting(res.prefs.panes?.left?.tabs ?? []);
   const rightTabs = filterExisting(res.prefs.panes?.right?.tabs ?? []);
 
   let leftActive = res.prefs.panes?.left?.activeTab ?? null;
-  if (leftActive && leftActive !== PLANNER_TAB_ID && !existingSet.has(leftActive)) {
+  if (
+    leftActive &&
+    leftActive !== PLANNER_TAB_ID &&
+    leftActive !== BROWSER_TAB_ID &&
+    !existingSet.has(leftActive)
+  ) {
     leftActive = leftTabs[0] ?? null;
   }
 
   let rightActive = res.prefs.panes?.right?.activeTab ?? null;
-  if (rightActive && rightActive !== PLANNER_TAB_ID && !existingSet.has(rightActive)) {
+  if (
+    rightActive &&
+    rightActive !== PLANNER_TAB_ID &&
+    rightActive !== BROWSER_TAB_ID &&
+    !existingSet.has(rightActive)
+  ) {
     rightActive = rightTabs[0] ?? null;
   }
 
@@ -354,6 +446,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   leftTab: 'files',
   rightTab: 'outline',
   commandPaletteOpen: false,
+  workspaceMenuOpen: false,
 
   activePane: 'left',
   panes: {
@@ -382,6 +475,36 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   activeProjectId: null,
   focusedTaskId: null,
   plannerView: 'tree',
+
+  aiSecretStatus: null,
+  aiHealth: { deepseek: null, magpie: null },
+  aiModels: {
+    deepseek: [
+      {
+        id: 'deepseek-chat',
+        name: 'DeepSeek Chat (V3 · 通用问答)',
+        provider: 'deepseek',
+        supportsReasoning: false
+      },
+      {
+        id: 'deepseek-reasoner',
+        name: 'DeepSeek Reasoner (R1 · 深度推理)',
+        provider: 'deepseek',
+        supportsReasoning: true
+      }
+    ],
+    magpie: []
+  },
+  aiMessages: [],
+  aiStreamingRequestId: null,
+  aiSelectionContext: null,
+  aiDraftPrompt: '',
+
+  browserTabs: [],
+  activeBrowserTabId: null,
+  browserBookmarks: [],
+  browserDownloads: [],
+
   toastMessage: null,
 
   initApp: async () => {
@@ -404,6 +527,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
     });
     const info = await window.learningAssist.workspace.getAppInfo();
     set({ appInfo: info });
+    void get().refreshAiStatus();
     if (loadedSettings.general.restoreLastWorkspace && info.lastWorkspacePath) {
       try {
         await get().openWorkspace(info.lastWorkspacePath);
@@ -428,6 +552,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       const info = await window.learningAssist.workspace.getAppInfo();
       set({ appInfo: info });
       await get().loadPlanner();
+      await get().loadBrowserBookmarks();
       get().showToast(`已打开工作区：${res.rootPath}`);
     } finally {
       set({ loadingWorkspace: false });
@@ -471,7 +596,11 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       plannerSnapshot: EMPTY_PLANNER_SNAPSHOT,
       activeProjectId: null,
       focusedTaskId: null,
-      pomoRunning: false
+      pomoRunning: false,
+      browserTabs: [],
+      activeBrowserTabId: null,
+      browserBookmarks: [],
+      browserDownloads: []
     });
     get().showToast('已返回初始欢迎页');
   },
@@ -485,6 +614,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         const info = await window.learningAssist.workspace.getAppInfo();
         set({ appInfo: info });
         await get().loadPlanner();
+        await get().loadBrowserBookmarks();
         get().showToast('已生成并打开示例学习工作区！');
       }
     } finally {
@@ -625,6 +755,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   setLeftTab: (tab) => set({ leftTab: tab, leftCollapsed: false }),
   setRightTab: (tab) => set({ rightTab: tab, rightCollapsed: false }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  setWorkspaceMenuOpen: (open) => set({ workspaceMenuOpen: open }),
   setActivePane: (pane) => set({ activePane: pane }),
 
   openFile: (relPath, opts) => {
@@ -1134,6 +1265,285 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   logStudySession: async (input) => {
     await window.learningAssist.planner.logSession(input);
     await get().loadPlanner();
+  },
+
+  refreshAiStatus: async () => {
+    try {
+      const status = await window.learningAssist.ai.getSecretStatus();
+      set({ aiSecretStatus: status });
+    } catch {
+      // ignore on startup
+    }
+  },
+
+  setAiSecret: async (provider, secret) => {
+    const status = await window.learningAssist.ai.setSecret(provider, secret);
+    set({ aiSecretStatus: status });
+    get().showToast(
+      secret.trim()
+        ? `已安全加密保存 ${provider === 'deepseek' ? 'DeepSeek' : 'Magpie'} 密钥`
+        : `已清除 ${provider === 'deepseek' ? 'DeepSeek' : 'Magpie'} 密钥`
+    );
+  },
+
+  checkAiHealth: async (provider) => {
+    const res = await window.learningAssist.ai.checkHealth(provider);
+    set((s) => ({
+      aiHealth: { ...s.aiHealth, [provider]: res }
+    }));
+    if (res.ok && provider === 'magpie') {
+      void get().refreshAiModels('magpie');
+    }
+    return res;
+  },
+
+  refreshAiModels: async (provider) => {
+    try {
+      const list = await window.learningAssist.ai.listModels(provider);
+      set((s) => ({
+        aiModels: { ...s.aiModels, [provider]: list }
+      }));
+      if (provider === 'magpie' && list.length > 0 && !get().settings.ai.magpieModel) {
+        await get().updateSettings({ ai: { magpieModel: list[0].id } });
+      }
+      return list;
+    } catch (err) {
+      get().showToast(
+        `拉取 ${provider} 模型失败: ${err instanceof Error ? err.message : String(err)}`
+      );
+      return get().aiModels[provider];
+    }
+  },
+
+  setAiSelectionContext: (ctx) => set({ aiSelectionContext: ctx }),
+
+  setAiDraftPrompt: (prompt) => set({ aiDraftPrompt: prompt }),
+
+  askAiWithSelection: (text, source, presetPrompt) => {
+    set({
+      rightCollapsed: false,
+      rightTab: 'ai',
+      aiSelectionContext: { text: text.trim().slice(0, 4000), source },
+      aiDraftPrompt:
+        presetPrompt ?? '请结合上下文精讲这段选区内容的核心概念、公式/代码要点：'
+    });
+    get().showToast('已将选区附带至右侧 AI 助手');
+  },
+
+  sendAiMessage: async (userText, contextBlocks) => {
+    const trimmed = userText.trim();
+    if (!trimmed) return;
+    const state = get();
+    const provider = state.settings.ai.activeProvider;
+    const model =
+      provider === 'deepseek'
+        ? state.settings.ai.deepseekModel
+        : state.settings.ai.magpieModel || state.aiModels.magpie[0]?.id || '';
+
+    if (provider === 'magpie' && !model) {
+      get().showToast('请先在 AI 设置或面板中拉取并选择 Magpie 模型');
+      return;
+    }
+
+    if (state.aiStreamingRequestId) {
+      await window.learningAssist.ai.abortStream(state.aiStreamingRequestId);
+    }
+
+    const requestId = `req_${Date.now()}_${++seqCounter}`;
+    const now = Date.now();
+
+    const userMsg: AiChatMessage = {
+      id: `u_${now}_${seqCounter}`,
+      role: 'user',
+      content: trimmed,
+      contextLabels: contextBlocks.map((b) => b.label),
+      createdAt: now
+    };
+    const assistantPlaceholder: AiChatMessage = {
+      id: requestId,
+      role: 'assistant',
+      content: '',
+      reasoning: '',
+      model,
+      provider,
+      createdAt: now + 1
+    };
+
+    const history: AiMessage[] = [];
+    if (state.settings.ai.systemPrompt.trim()) {
+      history.push({ role: 'system', content: state.settings.ai.systemPrompt.trim() });
+    }
+    for (const m of state.aiMessages.slice(-10)) {
+      if (!m.content.trim() || m.error) continue;
+      history.push({ role: m.role, content: m.content });
+    }
+
+    let enrichedUserPrompt = trimmed;
+    if (contextBlocks.length > 0) {
+      const ctxText = contextBlocks
+        .map((c) => `### [上下文: ${c.label}]\n${c.content.slice(0, 5000)}`)
+        .join('\n\n');
+      enrichedUserPrompt = `${ctxText}\n\n---\n用户问题：\n${trimmed}`;
+    }
+    history.push({ role: 'user', content: enrichedUserPrompt });
+
+    set((s) => ({
+      aiMessages: [...s.aiMessages, userMsg, assistantPlaceholder],
+      aiStreamingRequestId: requestId,
+      aiDraftPrompt: ''
+    }));
+
+    await window.learningAssist.ai.startStream({
+      requestId,
+      provider,
+      model,
+      messages: history,
+      temperature: state.settings.ai.temperature,
+      maxTokens: state.settings.ai.maxTokens
+    });
+  },
+
+  abortAiMessage: async () => {
+    const reqId = get().aiStreamingRequestId;
+    if (!reqId) return;
+    await window.learningAssist.ai.abortStream(reqId);
+    set({ aiStreamingRequestId: null });
+    get().showToast('已停止 AI 生成');
+  },
+
+  clearAiChat: () => set({ aiMessages: [], aiStreamingRequestId: null }),
+
+  handleAiStreamChunk: (chunk) => {
+    set((s) => {
+      const idx = s.aiMessages.findIndex((m) => m.id === chunk.requestId);
+      if (idx === -1) {
+        return chunk.done && s.aiStreamingRequestId === chunk.requestId
+          ? { aiStreamingRequestId: null }
+          : s;
+      }
+      const next = [...s.aiMessages];
+      const cur = next[idx];
+      next[idx] = {
+        ...cur,
+        content: cur.content + (chunk.deltaContent ?? ''),
+        reasoning: (cur.reasoning ?? '') + (chunk.deltaReasoning ?? ''),
+        usage: chunk.usage ?? cur.usage,
+        model: chunk.model ?? cur.model,
+        error: chunk.error ?? cur.error
+      };
+      return {
+        aiMessages: next,
+        aiStreamingRequestId:
+          chunk.done && s.aiStreamingRequestId === chunk.requestId
+            ? null
+            : s.aiStreamingRequestId
+      };
+    });
+  },
+
+  openBrowser: async (url, pane) => {
+    const state = get();
+    let targetPane: PaneId | null = null;
+    if (state.panes.left.tabs.includes(BROWSER_TAB_ID)) {
+      targetPane = 'left';
+    } else if (state.splitEnabled && state.panes.right.tabs.includes(BROWSER_TAB_ID)) {
+      targetPane = 'right';
+    }
+
+    if (targetPane) {
+      set({
+        activePane: targetPane,
+        panes: {
+          ...state.panes,
+          [targetPane]: { ...state.panes[targetPane], activeTab: BROWSER_TAB_ID }
+        }
+      });
+    } else {
+      const chosenPane = pane ?? state.activePane;
+      const cur = state.panes[chosenPane];
+      const nextTabs = cur.tabs.includes(BROWSER_TAB_ID) ? cur.tabs : [...cur.tabs, BROWSER_TAB_ID];
+      set({
+        splitEnabled: chosenPane === 'right' ? true : state.splitEnabled,
+        activePane: chosenPane,
+        panes: {
+          ...state.panes,
+          [chosenPane]: { tabs: nextTabs, activeTab: BROWSER_TAB_ID }
+        }
+      });
+    }
+
+    get().persistPrefsSoon();
+    if (get().browserBookmarks.length === 0) {
+      void get().loadBrowserBookmarks();
+    }
+    const existing = await window.learningAssist.browser.getTabs();
+    set({ browserTabs: existing.tabs, activeBrowserTabId: existing.activeTabId });
+    if (url) {
+      await window.learningAssist.browser.createTab(url);
+    } else if (existing.tabs.length === 0) {
+      await window.learningAssist.browser.createTab(get().settings.browser.homeUrl);
+    }
+  },
+
+  loadBrowserBookmarks: async () => {
+    try {
+      const list = await window.learningAssist.browser.listBookmarks();
+      set({ browserBookmarks: list });
+    } catch {
+      // workspace may not be open
+    }
+  },
+
+  addBrowserBookmark: async (title, url) => {
+    await window.learningAssist.browser.addBookmark(title, url);
+    await get().loadBrowserBookmarks();
+    get().showToast(`已收藏书签：${title}`);
+  },
+
+  deleteBrowserBookmark: async (id) => {
+    await window.learningAssist.browser.deleteBookmark(id);
+    await get().loadBrowserBookmarks();
+  },
+
+  clipCurrentWebPage: async (clipsDirRel) => {
+    const res = await window.learningAssist.browser.clipPage(
+      clipsDirRel ?? get().settings.browser.clipsSubfolder
+    );
+    await get().refreshTree();
+    const otherPane: PaneId = get().activePane === 'left' ? 'right' : 'left';
+    get().openFile(res.relPath, { pane: otherPane });
+    get().showToast(`已剪藏并归档到 ${res.relPath}`);
+  },
+
+  applyBrowserTabs: (tabs, activeTabId) => set({ browserTabs: tabs, activeBrowserTabId: activeTabId }),
+
+  applyBrowserDownload: (item) => {
+    set((s) => {
+      const idx = s.browserDownloads.findIndex((d) => d.id === item.id);
+      const next = [...s.browserDownloads];
+      if (idx === -1) {
+        next.unshift(item);
+      } else {
+        next[idx] = item;
+      }
+      return { browserDownloads: next.slice(0, 30) };
+    });
+    if (item.state === 'completed') {
+      void get().refreshTree();
+      get().showToast(`已下载至工作区：${item.saveRelPath}`);
+    }
+  },
+
+  handleBrowserSelectionAction: (ev) => {
+    if (ev.action === 'ask-ai') {
+      get().askAiWithSelection(
+        ev.text,
+        `网页: ${ev.title} (${ev.url})`,
+        '请精讲并解析我从网页中选中的这段内容：'
+      );
+    } else {
+      get().insertQuoteIntoNote(`\n> 摘自 [${ev.title}](${ev.url})：\n> ${ev.text}\n`);
+    }
   },
 
   showToast: (msg) => {

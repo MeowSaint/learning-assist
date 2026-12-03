@@ -23,6 +23,10 @@ export const App: React.FC = () => {
     settingsModalOpen,
     initApp,
     applyFsChange,
+    handleAiStreamChunk,
+    applyBrowserTabs,
+    applyBrowserDownload,
+    handleBrowserSelectionAction,
     setLeftSidebarWidth,
     setRightSidebarWidth,
     setCommandPaletteOpen,
@@ -32,10 +36,31 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     void initApp();
-    return window.learningAssist.workspace.onFsChanged((ev) => {
+    const unsubFs = window.learningAssist.workspace.onFsChanged((ev) => {
       applyFsChange(ev.tree, ev.tagsByFile);
     });
-  }, [initApp, applyFsChange]);
+    const unsubAi = window.learningAssist.ai.onStreamChunk(handleAiStreamChunk);
+    const unsubTabs = window.learningAssist.browser.onTabsChanged((payload) => {
+      applyBrowserTabs(payload.tabs, payload.activeTabId);
+    });
+    const unsubDl = window.learningAssist.browser.onDownloadUpdated(applyBrowserDownload);
+    const unsubSel = window.learningAssist.browser.onSelectionAction(handleBrowserSelectionAction);
+
+    return () => {
+      unsubFs();
+      unsubAi();
+      unsubTabs();
+      unsubDl();
+      unsubSel();
+    };
+  }, [
+    initApp,
+    applyFsChange,
+    handleAiStreamChunk,
+    applyBrowserTabs,
+    applyBrowserDownload,
+    handleBrowserSelectionAction
+  ]);
 
   // Global keyboard shortcuts (Ctrl+K / Ctrl+P / Ctrl+, / F11 / Esc)
   useEffect(() => {

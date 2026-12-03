@@ -5,16 +5,21 @@ import {
   Cpu,
   FileEdit,
   FolderCog,
+  Globe,
+  KeyRound,
   Palette,
   RefreshCw,
   RotateCcw,
   Settings,
+  ShieldCheck,
+  Sparkles,
   X,
   XCircle
 } from 'lucide-react';
 import { THEME_LIST } from '../../styles/themes';
 import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type {
+  AiProviderId,
   DensityMode,
   EditorViewMode,
   HighlightColor,
@@ -23,7 +28,7 @@ import type {
   ToolchainStatus
 } from '../../types/ipc';
 
-type SettingsSection = 'appearance' | 'editor' | 'reader' | 'general' | 'future';
+type SettingsSection = 'appearance' | 'editor' | 'reader' | 'general' | 'ai' | 'future';
 
 const DENSITY_OPTIONS: Array<{ id: DensityMode; label: string; desc: string }> = [
   { id: 'compact', label: '紧凑', desc: '6px 间距 · 10px 圆角' },
@@ -83,9 +88,16 @@ export const SettingsModal: React.FC = () => {
   const {
     settings,
     settingsModalOpen,
+    aiSecretStatus,
+    aiHealth,
+    aiModels,
     setSettingsModalOpen,
     updateSettings,
-    resetSettings
+    resetSettings,
+    refreshAiStatus,
+    setAiSecret,
+    checkAiHealth,
+    refreshAiModels
   } = useWorkspaceStore();
 
   const [section, setSection] = useState<SettingsSection>('appearance');
@@ -94,6 +106,17 @@ export const SettingsModal: React.FC = () => {
   const [sofficeDraft, setSofficeDraft] = useState(settings.toolchain.customSofficePath);
   const [toolchainStatus, setToolchainStatus] = useState<ToolchainStatus | null>(null);
   const [detectingToolchain, setDetectingToolchain] = useState(false);
+
+  // Phase 4: AI & Browser settings drafts
+  const [dsUrlDraft, setDsUrlDraft] = useState(settings.ai.deepseekBaseUrl);
+  const [dsKeyInput, setDsKeyInput] = useState('');
+  const [mpUrlDraft, setMpUrlDraft] = useState(settings.ai.magpieBaseUrl);
+  const [mpKeyInput, setMpKeyInput] = useState('');
+  const [sysPromptDraft, setSysPromptDraft] = useState(settings.ai.systemPrompt);
+  const [homeUrlDraft, setHomeUrlDraft] = useState(settings.browser.homeUrl);
+  const [dlFolderDraft, setDlFolderDraft] = useState(settings.browser.downloadSubfolder);
+  const [clipsFolderDraft, setClipsFolderDraft] = useState(settings.browser.clipsSubfolder);
+  const [checkingProvider, setCheckingProvider] = useState<AiProviderId | null>(null);
 
   const runDetectToolchain = async () => {
     setDetectingToolchain(true);
@@ -109,10 +132,22 @@ export const SettingsModal: React.FC = () => {
     setFolderDraft(settings.editor.pasteImageFolder);
     setTexBinDraft(settings.toolchain.customTexBinDir);
     setSofficeDraft(settings.toolchain.customSofficePath);
+    setDsUrlDraft(settings.ai.deepseekBaseUrl);
+    setMpUrlDraft(settings.ai.magpieBaseUrl);
+    setSysPromptDraft(settings.ai.systemPrompt);
+    setHomeUrlDraft(settings.browser.homeUrl);
+    setDlFolderDraft(settings.browser.downloadSubfolder);
+    setClipsFolderDraft(settings.browser.clipsSubfolder);
   }, [
     settings.editor.pasteImageFolder,
     settings.toolchain.customTexBinDir,
     settings.toolchain.customSofficePath,
+    settings.ai.deepseekBaseUrl,
+    settings.ai.magpieBaseUrl,
+    settings.ai.systemPrompt,
+    settings.browser.homeUrl,
+    settings.browser.downloadSubfolder,
+    settings.browser.clipsSubfolder,
     settingsModalOpen
   ]);
 
@@ -120,7 +155,10 @@ export const SettingsModal: React.FC = () => {
     if (settingsModalOpen && section === 'future') {
       void runDetectToolchain();
     }
-  }, [settingsModalOpen, section]);
+    if (settingsModalOpen && section === 'ai') {
+      void refreshAiStatus();
+    }
+  }, [settingsModalOpen, section, refreshAiStatus]);
 
   useEffect(() => {
     if (!settingsModalOpen) return;
@@ -141,7 +179,8 @@ export const SettingsModal: React.FC = () => {
     { id: 'editor', label: '编辑器与笔记', Icon: FileEdit },
     { id: 'reader', label: '阅读与专注', Icon: BookOpen },
     { id: 'general', label: '工作区与通用', Icon: FolderCog },
-    { id: 'future', label: '工具链与 AI', Icon: Cpu }
+    { id: 'ai', label: 'AI 通道与浏览器', Icon: Sparkles },
+    { id: 'future', label: '本地工具链', Icon: Cpu }
   ];
 
   const currentPalette =
@@ -634,6 +673,448 @@ export const SettingsModal: React.FC = () => {
               </>
             )}
 
+            {section === 'ai' && (
+              <div className="flex flex-col gap-3.5">
+                <div
+                  className="p-3 rounded-[10px] flex items-center justify-between gap-3"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="flex items-center gap-2 text-[12px]">
+                    <ShieldCheck size={16} style={{ color: 'var(--green)' }} />
+                    <div>
+                      <div className="font-semibold" style={{ color: 'var(--text)' }}>
+                        默认 AI 服务通道
+                      </div>
+                      <div className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        密钥存储方式：
+                        {aiSecretStatus?.encryptionBackend === 'safeStorage'
+                          ? 'Windows 系统加密凭据库 (DPAPI)'
+                          : '本地 AES-256-GCM 加密保管（不进工作区目录）'}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    {(['deepseek', 'magpie'] as AiProviderId[]).map((pid) => {
+                      const active = settings.ai.activeProvider === pid;
+                      return (
+                        <button
+                          key={pid}
+                          onClick={() => void updateSettings({ ai: { activeProvider: pid } })}
+                          className="px-2.5 py-1 rounded-[7px] text-[12px] font-semibold cursor-pointer"
+                          style={{
+                            background: active ? 'var(--accent)' : 'var(--surface)',
+                            color: active ? '#fff' : 'var(--text-muted)',
+                            border: `1px solid ${active ? 'var(--accent)' : 'var(--border)'}`
+                          }}
+                        >
+                          {pid === 'deepseek' ? 'DeepSeek 官方' : 'Magpie 网关'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* DeepSeek 官方 API 配置 */}
+                <div
+                  className="p-3.5 rounded-[10px] flex flex-col gap-2.5"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="font-semibold text-[13px] flex items-center gap-1.5">
+                      <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+                      <span>方式一：DeepSeek 官方 API</span>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setCheckingProvider('deepseek');
+                        void checkAiHealth('deepseek').finally(() => setCheckingProvider(null));
+                      }}
+                      disabled={checkingProvider === 'deepseek'}
+                      className="px-2.5 py-1 rounded-[7px] text-[11.5px] cursor-pointer"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--text-muted)'
+                      }}
+                    >
+                      {checkingProvider === 'deepseek' ? '测试中...' : '测试连通性'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                        API 地址 (Base URL)
+                      </span>
+                      <input
+                        value={dsUrlDraft}
+                        onChange={(e) => setDsUrlDraft(e.target.value)}
+                        onBlur={() =>
+                          void updateSettings({ ai: { deepseekBaseUrl: dsUrlDraft } })
+                        }
+                        className="px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                        默认模型
+                      </span>
+                      <select
+                        value={settings.ai.deepseekModel}
+                        onChange={(e) =>
+                          void updateSettings({ ai: { deepseekModel: e.target.value } })
+                        }
+                        className="px-2.5 py-1.5 rounded-[8px] text-[12px] outline-none cursor-pointer"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      >
+                        {aiModels.deepseek.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px] flex items-center gap-1" style={{ color: 'var(--text-soft)' }}>
+                      <KeyRound size={11} />
+                      <span>
+                        API Key（当前：
+                        {aiSecretStatus?.deepseekHasKey
+                          ? aiSecretStatus.deepseekMasked
+                          : '未配置'}
+                        ）
+                      </span>
+                    </span>
+                    <div className="flex gap-2">
+                      <input
+                        type="password"
+                        value={dsKeyInput}
+                        onChange={(e) => setDsKeyInput(e.target.value)}
+                        placeholder="输入 sk-... 后点击保存加密密钥"
+                        className="flex-1 px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      />
+                      <button
+                        onClick={() => {
+                          if (!dsKeyInput.trim()) return;
+                          void setAiSecret('deepseek', dsKeyInput).then(() => setDsKeyInput(''));
+                        }}
+                        className="px-3 py-1 rounded-[8px] text-[12px] font-semibold text-white cursor-pointer border-none"
+                        style={{ background: 'var(--accent)' }}
+                      >
+                        保存
+                      </button>
+                      {aiSecretStatus?.deepseekHasKey && (
+                        <button
+                          onClick={() => void setAiSecret('deepseek', '')}
+                          className="px-2.5 py-1 rounded-[8px] text-[12px] cursor-pointer"
+                          style={{
+                            background: 'var(--surface)',
+                            border: '1px solid var(--border)',
+                            color: '#dc2626'
+                          }}
+                        >
+                          清除
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {aiHealth.deepseek && (
+                    <div
+                      className="text-[11.5px] px-2.5 py-1.5 rounded-[7px]"
+                      style={{
+                        background: aiHealth.deepseek.ok
+                          ? 'var(--green-soft)'
+                          : 'rgba(220,38,38,0.1)',
+                        color: aiHealth.deepseek.ok ? 'var(--green)' : '#dc2626'
+                      }}
+                    >
+                      {aiHealth.deepseek.ok
+                        ? `连通成功 (${aiHealth.deepseek.latencyMs}ms · 可用模型 ${aiHealth.deepseek.modelsCount ?? 2} 个)`
+                        : aiHealth.deepseek.error}
+                    </div>
+                  )}
+                </div>
+
+                {/* Magpie 本地网关配置 */}
+                <div
+                  className="p-3.5 rounded-[10px] flex flex-col gap-2.5"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="flex items-center justify-between">
+                    <div className="font-semibold text-[13px] flex items-center gap-1.5">
+                      <Cpu size={14} style={{ color: 'var(--accent)' }} />
+                      <span>方式二：Magpie 本地统一网关 (yetone/magpie)</span>
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          setCheckingProvider('magpie');
+                          void checkAiHealth('magpie').finally(() => setCheckingProvider(null));
+                        }}
+                        disabled={checkingProvider === 'magpie'}
+                        className="px-2.5 py-1 rounded-[7px] text-[11.5px] cursor-pointer"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border)',
+                          color: 'var(--text-muted)'
+                        }}
+                      >
+                        {checkingProvider === 'magpie' ? '检测中...' : '健康检查 & 拉取模型'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                        网关端点 (默认 127.0.0.1:3425/v1)
+                      </span>
+                      <input
+                        value={mpUrlDraft}
+                        onChange={(e) => setMpUrlDraft(e.target.value)}
+                        onBlur={() =>
+                          void updateSettings({ ai: { magpieBaseUrl: mpUrlDraft } })
+                        }
+                        className="px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                        默认模型 / 路由组
+                      </span>
+                      <select
+                        value={settings.ai.magpieModel}
+                        onChange={(e) =>
+                          void updateSettings({ ai: { magpieModel: e.target.value } })
+                        }
+                        className="px-2.5 py-1.5 rounded-[8px] text-[12px] outline-none cursor-pointer"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      >
+                        {aiModels.magpie.length === 0 ? (
+                          <option value={settings.ai.magpieModel}>
+                            {settings.ai.magpieModel || '请先点击右上角拉取模型'}
+                          </option>
+                        ) : (
+                          aiModels.magpie.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name}
+                            </option>
+                          ))
+                        )}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex gap-2 items-center">
+                    <input
+                      type="password"
+                      value={mpKeyInput}
+                      onChange={(e) => setMpKeyInput(e.target.value)}
+                      placeholder={
+                        aiSecretStatus?.magpieHasKey
+                          ? `已保存 (${aiSecretStatus.magpieMasked})，输入新密钥覆盖`
+                          : 'Magpie 认证 Token（若未启用鉴权可留空）'
+                      }
+                      className="flex-1 px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border-strong)',
+                        color: 'var(--text)'
+                      }}
+                    />
+                    <button
+                      onClick={() => {
+                        if (!mpKeyInput.trim()) return;
+                        void setAiSecret('magpie', mpKeyInput).then(() => setMpKeyInput(''));
+                      }}
+                      className="px-3 py-1 rounded-[8px] text-[12px] font-semibold text-white cursor-pointer border-none"
+                      style={{ background: 'var(--accent)' }}
+                    >
+                      保存
+                    </button>
+                    <button
+                      onClick={() => void refreshAiModels('magpie')}
+                      className="px-2.5 py-1 rounded-[8px] text-[12px] cursor-pointer"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border)',
+                        color: 'var(--text-muted)'
+                      }}
+                    >
+                      刷新列表
+                    </button>
+                  </div>
+
+                  {aiHealth.magpie && (
+                    <div
+                      className="text-[11.5px] px-2.5 py-1.5 rounded-[7px]"
+                      style={{
+                        background: aiHealth.magpie.ok
+                          ? 'var(--green-soft)'
+                          : 'rgba(220,38,38,0.1)',
+                        color: aiHealth.magpie.ok ? 'var(--green)' : '#dc2626'
+                      }}
+                    >
+                      {aiHealth.magpie.ok
+                        ? `Magpie 在线 (${aiHealth.magpie.latencyMs}ms · 发现 ${aiHealth.magpie.modelsCount ?? 0} 个模型/路由)`
+                        : aiHealth.magpie.error}
+                    </div>
+                  )}
+                </div>
+
+                {/* 对话参数与内置浏览器默认设置 */}
+                <div
+                  className="p-3.5 rounded-[10px] flex flex-col gap-2.5"
+                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
+                >
+                  <div className="font-semibold text-[13px] flex items-center gap-1.5">
+                    <Globe size={14} style={{ color: 'var(--accent)' }} />
+                    <span>内置浏览器与 AI 生成参数</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="flex flex-col gap-1 sm:col-span-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                        浏览器默认主页
+                      </span>
+                      <input
+                        value={homeUrlDraft}
+                        onChange={(e) => setHomeUrlDraft(e.target.value)}
+                        onBlur={() =>
+                          void updateSettings({ browser: { homeUrl: homeUrlDraft } })
+                        }
+                        className="px-2 py-1 rounded-[7px] text-[11.5px] font-mono outline-none"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                        默认下载目录
+                      </span>
+                      <input
+                        value={dlFolderDraft}
+                        onChange={(e) => setDlFolderDraft(e.target.value)}
+                        onBlur={() =>
+                          void updateSettings({ browser: { downloadSubfolder: dlFolderDraft } })
+                        }
+                        className="px-2 py-1 rounded-[7px] text-[11.5px] font-mono outline-none"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      />
+                    </div>
+                    <div className="flex flex-col gap-1">
+                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                        网页剪藏目录
+                      </span>
+                      <input
+                        value={clipsFolderDraft}
+                        onChange={(e) => setClipsFolderDraft(e.target.value)}
+                        onBlur={() =>
+                          void updateSettings({ browser: { clipsSubfolder: clipsFolderDraft } })
+                        }
+                        className="px-2 py-1 rounded-[7px] text-[11.5px] font-mono outline-none"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 pt-1">
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span>采样温度 ({settings.ai.temperature})</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1.5}
+                        step={0.1}
+                        value={settings.ai.temperature}
+                        onChange={(e) =>
+                          void updateSettings({ ai: { temperature: Number(e.target.value) } })
+                        }
+                        className="w-[110px] accent-[var(--accent)] cursor-pointer"
+                      />
+                    </div>
+                    <div className="flex items-center justify-between text-[12px]">
+                      <span>Max Tokens ({settings.ai.maxTokens})</span>
+                      <select
+                        value={settings.ai.maxTokens}
+                        onChange={(e) =>
+                          void updateSettings({ ai: { maxTokens: Number(e.target.value) } })
+                        }
+                        className="px-2 py-1 rounded-[7px] text-[11.5px] outline-none"
+                        style={{
+                          background: 'var(--surface)',
+                          border: '1px solid var(--border-strong)',
+                          color: 'var(--text)'
+                        }}
+                      >
+                        <option value={2048}>2048</option>
+                        <option value={4096}>4096</option>
+                        <option value={8192}>8192</option>
+                        <option value={16384}>16384</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
+                      默认系统提示词 (System Prompt)
+                    </span>
+                    <textarea
+                      rows={2}
+                      value={sysPromptDraft}
+                      onChange={(e) => setSysPromptDraft(e.target.value)}
+                      onBlur={() =>
+                        void updateSettings({ ai: { systemPrompt: sysPromptDraft } })
+                      }
+                      className="w-full px-2.5 py-1.5 rounded-[8px] text-[11.5px] outline-none resize-none"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border-strong)',
+                        color: 'var(--text)'
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+
             {section === 'future' && (
               <div className="flex flex-col gap-3.5">
                 <div
@@ -800,37 +1281,25 @@ export const SettingsModal: React.FC = () => {
                   style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
                 >
                   <div className="text-[13px] font-medium">自定义 LibreOffice soffice.exe 路径（可选）</div>
-                  <input
-                    value={sofficeDraft}
-                    onChange={(e) => setSofficeDraft(e.target.value)}
-                    onBlur={() =>
-                      void updateSettings({
-                        toolchain: { customSofficePath: sofficeDraft }
-                      }).then(runDetectToolchain)
-                    }
-                    placeholder="例如 C:\Program Files\LibreOffice\program\soffice.exe"
-                    className="w-full px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
-                    style={{
-                      background: 'var(--surface)',
-                      border: '1px solid var(--border-strong)',
-                      color: 'var(--text)'
-                    }}
-                  />
-                </div>
-
-                <div
-                  className="p-3 rounded-[10px]"
-                  style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
-                >
-                  <div className="text-[12.5px] font-semibold mb-1" style={{ color: 'var(--text-soft)' }}>
-                    Phase 4 AI 通道预留（DeepSeek / Magpie）
-                  </div>
-                  <div className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
-                    后续接入 DeepSeek API Key（系统加密凭据）与本地 Magpie 网关（默认端点 127.0.0.1:3425/v1）后也将统一归口于本页签配置。
+                    <input
+                      value={sofficeDraft}
+                      onChange={(e) => setSofficeDraft(e.target.value)}
+                      onBlur={() =>
+                        void updateSettings({
+                          toolchain: { customSofficePath: sofficeDraft }
+                        }).then(runDetectToolchain)
+                      }
+                      placeholder="例如 C:\Program Files\LibreOffice\program\soffice.exe"
+                      className="w-full px-2.5 py-1.5 rounded-[8px] text-[12px] font-mono outline-none"
+                      style={{
+                        background: 'var(--surface)',
+                        border: '1px solid var(--border-strong)',
+                        color: 'var(--text)'
+                      }}
+                    />
                   </div>
                 </div>
-              </div>
-            )}
+              )}
           </div>
         </div>
       </div>

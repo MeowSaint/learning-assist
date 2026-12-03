@@ -1,7 +1,9 @@
 export type ThemeId = 'sky' | 'paper' | 'sage' | 'obsidian' | 'forest' | 'indigo';
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';
 export type LeftSidebarTab = 'files' | 'planner' | 'search' | 'tags';
-export type RightSidebarTab = 'outline' | 'backlinks' | 'annotations' | 'progress';
+export type RightSidebarTab = 'outline' | 'backlinks' | 'annotations' | 'progress' | 'ai';
+export type AiProviderId = 'deepseek' | 'magpie';
+export type AiRole = 'system' | 'user' | 'assistant';
 export type ProjectMetricMode = 'hours' | 'pages' | 'weight';
 export type PlanCurveMode = 'linear' | 'step';
 export type TaskStatus = 'todo' | 'in_progress' | 'review' | 'done';
@@ -42,6 +44,21 @@ export interface AppSettings {
     customSofficePath: string;
     officeDefaultView: OfficeViewPreference;
   };
+  ai: {
+    activeProvider: AiProviderId;
+    deepseekBaseUrl: string;
+    deepseekModel: string;
+    magpieBaseUrl: string;
+    magpieModel: string;
+    temperature: number;
+    maxTokens: number;
+    systemPrompt: string;
+  };
+  browser: {
+    homeUrl: string;
+    downloadSubfolder: string;
+    clipsSubfolder: string;
+  };
 }
 
 export interface AppSettingsPatch {
@@ -50,6 +67,121 @@ export interface AppSettingsPatch {
   reader?: Partial<AppSettings['reader']>;
   general?: Partial<AppSettings['general']>;
   toolchain?: Partial<AppSettings['toolchain']>;
+  ai?: Partial<AppSettings['ai']>;
+  browser?: Partial<AppSettings['browser']>;
+}
+
+export interface AiMessage {
+  role: AiRole;
+  content: string;
+}
+
+export interface AiUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  cacheHitTokens?: number;
+  cacheMissTokens?: number;
+  estimatedCostCny?: number;
+}
+
+export interface AiModelInfo {
+  id: string;
+  name: string;
+  provider: AiProviderId;
+  supportsReasoning?: boolean;
+}
+
+export interface AiHealthResult {
+  ok: boolean;
+  provider: AiProviderId;
+  endpoint: string;
+  latencyMs: number;
+  modelsCount?: number;
+  error?: string;
+}
+
+export interface AiSecretStatus {
+  deepseekHasKey: boolean;
+  deepseekMasked: string;
+  magpieHasKey: boolean;
+  magpieMasked: string;
+  encryptionBackend: 'safeStorage' | 'fallback';
+}
+
+export interface AiChatRequest {
+  requestId: string;
+  provider: AiProviderId;
+  model: string;
+  messages: AiMessage[];
+  temperature?: number;
+  maxTokens?: number;
+}
+
+export interface AiStreamChunk {
+  requestId: string;
+  deltaContent?: string;
+  deltaReasoning?: string;
+  usage?: AiUsage;
+  model?: string;
+  done?: boolean;
+  error?: string;
+}
+
+export interface BrowserTabState {
+  id: string;
+  title: string;
+  url: string;
+  isLoading: boolean;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  zoomFactor: number;
+}
+
+export interface BrowserBookmark {
+  id: string;
+  title: string;
+  url: string;
+  createdAt: number;
+}
+
+export interface BrowserDownloadItem {
+  id: string;
+  filename: string;
+  url: string;
+  saveRelPath: string;
+  receivedBytes: number;
+  totalBytes: number;
+  state: 'progressing' | 'completed' | 'interrupted' | 'cancelled';
+  updatedAt: number;
+}
+
+export interface BrowserBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  radius?: number;
+}
+
+export interface BrowserSelectionEvent {
+  action: 'ask-ai' | 'quote-note';
+  text: string;
+  url: string;
+  title: string;
+}
+
+export interface WebClipResult {
+  relPath: string;
+  title: string;
+  url: string;
+  charCount: number;
+}
+
+export interface BrowserPageContext {
+  title: string;
+  url: string;
+  text: string;
 }
 
 export interface ToolchainStatus {
@@ -451,6 +583,42 @@ export interface LearningAssistAPI {
     batchCreateTasks: (inputs: CreateTaskInput[]) => Promise<StudyTask[]>;
     batchUpdateTaskDates: (patches: TaskDatePatch[]) => Promise<void>;
     logSession: (input: LogSessionInput) => Promise<StudySession>;
+  };
+  ai: {
+    getSecretStatus: () => Promise<AiSecretStatus>;
+    setSecret: (provider: AiProviderId, secret: string) => Promise<AiSecretStatus>;
+    checkHealth: (provider: AiProviderId) => Promise<AiHealthResult>;
+    listModels: (provider: AiProviderId) => Promise<AiModelInfo[]>;
+    startStream: (request: AiChatRequest) => Promise<void>;
+    abortStream: (requestId: string) => Promise<void>;
+    onStreamChunk: (cb: (chunk: AiStreamChunk) => void) => () => void;
+  };
+  browser: {
+    getTabs: () => Promise<{ tabs: BrowserTabState[]; activeTabId: string | null }>;
+    createTab: (url?: string) => Promise<BrowserTabState>;
+    activateTab: (tabId: string) => Promise<void>;
+    closeTab: (tabId: string) => Promise<void>;
+    navigate: (url: string, tabId?: string) => Promise<void>;
+    goBack: (tabId?: string) => Promise<void>;
+    goForward: (tabId?: string) => Promise<void>;
+    reload: (tabId?: string) => Promise<void>;
+    setZoom: (factor: number, tabId?: string) => Promise<number>;
+    findInPage: (query: string, forward?: boolean, tabId?: string) => Promise<void>;
+    stopFindInPage: (tabId?: string) => Promise<void>;
+    toggleDevTools: (tabId?: string) => Promise<void>;
+    setBounds: (bounds: BrowserBounds) => Promise<void>;
+    setVisible: (visible: boolean) => Promise<void>;
+    setDownloadTargetDir: (relDir: string) => Promise<void>;
+    clipPage: (clipsDirRel?: string) => Promise<WebClipResult>;
+    extractPageContext: () => Promise<BrowserPageContext | null>;
+    listBookmarks: () => Promise<BrowserBookmark[]>;
+    addBookmark: (title: string, url: string) => Promise<BrowserBookmark>;
+    deleteBookmark: (id: string) => Promise<void>;
+    onTabsChanged: (
+      cb: (payload: { tabs: BrowserTabState[]; activeTabId: string | null }) => void
+    ) => () => void;
+    onDownloadUpdated: (cb: (item: BrowserDownloadItem) => void) => () => void;
+    onSelectionAction: (cb: (ev: BrowserSelectionEvent) => void) => () => void;
   };
 }
 

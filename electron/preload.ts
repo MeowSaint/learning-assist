@@ -1,6 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type {
+  AiChatRequest,
+  AiProviderId,
+  AiStreamChunk,
   AppSettingsPatch,
+  BrowserBounds,
+  BrowserDownloadItem,
+  BrowserSelectionEvent,
+  BrowserTabState,
   CreateMilestoneInput,
   CreateProjectInput,
   CreateTaskInput,
@@ -110,6 +117,65 @@ const api: LearningAssistAPI = {
     batchUpdateTaskDates: (patches: TaskDatePatch[]) =>
       ipcRenderer.invoke('planner:batchUpdateTaskDates', patches),
     logSession: (input: LogSessionInput) => ipcRenderer.invoke('planner:logSession', input)
+  },
+  ai: {
+    getSecretStatus: () => ipcRenderer.invoke('ai:getSecretStatus'),
+    setSecret: (provider: AiProviderId, secret: string) =>
+      ipcRenderer.invoke('ai:setSecret', provider, secret),
+    checkHealth: (provider: AiProviderId) => ipcRenderer.invoke('ai:checkHealth', provider),
+    listModels: (provider: AiProviderId) => ipcRenderer.invoke('ai:listModels', provider),
+    startStream: (request: AiChatRequest) => ipcRenderer.invoke('ai:startStream', request),
+    abortStream: (requestId: string) => ipcRenderer.invoke('ai:abortStream', requestId),
+    onStreamChunk: (cb: (chunk: AiStreamChunk) => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, chunk: AiStreamChunk) => cb(chunk);
+      ipcRenderer.on('ai:stream-chunk', listener);
+      return () => ipcRenderer.removeListener('ai:stream-chunk', listener);
+    }
+  },
+  browser: {
+    getTabs: () => ipcRenderer.invoke('browser:getTabs'),
+    createTab: (url?: string) => ipcRenderer.invoke('browser:createTab', url),
+    activateTab: (tabId: string) => ipcRenderer.invoke('browser:activateTab', tabId),
+    closeTab: (tabId: string) => ipcRenderer.invoke('browser:closeTab', tabId),
+    navigate: (url: string, tabId?: string) => ipcRenderer.invoke('browser:navigate', url, tabId),
+    goBack: (tabId?: string) => ipcRenderer.invoke('browser:goBack', tabId),
+    goForward: (tabId?: string) => ipcRenderer.invoke('browser:goForward', tabId),
+    reload: (tabId?: string) => ipcRenderer.invoke('browser:reload', tabId),
+    setZoom: (factor: number, tabId?: string) => ipcRenderer.invoke('browser:setZoom', factor, tabId),
+    findInPage: (query: string, forward?: boolean, tabId?: string) =>
+      ipcRenderer.invoke('browser:findInPage', query, forward, tabId),
+    stopFindInPage: (tabId?: string) => ipcRenderer.invoke('browser:stopFindInPage', tabId),
+    toggleDevTools: (tabId?: string) => ipcRenderer.invoke('browser:toggleDevTools', tabId),
+    setBounds: (bounds: BrowserBounds) => ipcRenderer.invoke('browser:setBounds', bounds),
+    setVisible: (visible: boolean) => ipcRenderer.invoke('browser:setVisible', visible),
+    setDownloadTargetDir: (relDir: string) =>
+      ipcRenderer.invoke('browser:setDownloadTargetDir', relDir),
+    clipPage: (clipsDirRel?: string) => ipcRenderer.invoke('browser:clipPage', clipsDirRel),
+    extractPageContext: () => ipcRenderer.invoke('browser:extractPageContext'),
+    listBookmarks: () => ipcRenderer.invoke('browser:listBookmarks'),
+    addBookmark: (title: string, url: string) =>
+      ipcRenderer.invoke('browser:addBookmark', title, url),
+    deleteBookmark: (id: string) => ipcRenderer.invoke('browser:deleteBookmark', id),
+    onTabsChanged: (
+      cb: (payload: { tabs: BrowserTabState[]; activeTabId: string | null }) => void
+    ) => {
+      const listener = (
+        _e: Electron.IpcRendererEvent,
+        payload: { tabs: BrowserTabState[]; activeTabId: string | null }
+      ) => cb(payload);
+      ipcRenderer.on('browser:tabs-changed', listener);
+      return () => ipcRenderer.removeListener('browser:tabs-changed', listener);
+    },
+    onDownloadUpdated: (cb: (item: BrowserDownloadItem) => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, item: BrowserDownloadItem) => cb(item);
+      ipcRenderer.on('browser:download-updated', listener);
+      return () => ipcRenderer.removeListener('browser:download-updated', listener);
+    },
+    onSelectionAction: (cb: (ev: BrowserSelectionEvent) => void) => {
+      const listener = (_e: Electron.IpcRendererEvent, ev: BrowserSelectionEvent) => cb(ev);
+      ipcRenderer.on('browser:selection-action', listener);
+      return () => ipcRenderer.removeListener('browser:selection-action', listener);
+    }
   }
 };
 

@@ -4,24 +4,31 @@ import {
   Columns2,
   Files,
   FolderOpen,
+  Globe,
   PanelRight,
   Search,
   Settings,
+  Sparkles,
   Tags
 } from 'lucide-react';
 import type { LeftSidebarTab } from '../../types/ipc';
-import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
+import { BROWSER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
 export const ActivityBar: React.FC = () => {
   const {
     leftTab,
     leftCollapsed,
+    rightTab,
     rightCollapsed,
     splitEnabled,
+    panes,
+    activePane,
     setLeftTab,
+    setRightTab,
     toggleLeftCollapsed,
     toggleRightCollapsed,
     toggleSplit,
+    openBrowser,
     openDirectoryDialog,
     setSettingsModalOpen
   } = useWorkspaceStore();
@@ -78,6 +85,30 @@ export const ActivityBar: React.FC = () => {
         style={btnStyle(!leftCollapsed && leftTab === 'tags')}
       >
         <Tags size={18} />
+      </button>
+
+      <button
+        onClick={() => void openBrowser()}
+        title="内置学习浏览器与 Web Clipper"
+        className="grid place-items-center w-[36px] h-[36px] rounded-[10px] border-none cursor-pointer transition-colors"
+        style={btnStyle(panes[activePane].activeTab === BROWSER_TAB_ID)}
+      >
+        <Globe size={18} />
+      </button>
+
+      <button
+        onClick={() => {
+          if (!rightCollapsed && rightTab === 'ai') {
+            toggleRightCollapsed(true);
+          } else {
+            setRightTab('ai');
+          }
+        }}
+        title="AI 学习助手（DeepSeek / Magpie）"
+        className="grid place-items-center w-[36px] h-[36px] rounded-[10px] border-none cursor-pointer transition-colors"
+        style={btnStyle(!rightCollapsed && rightTab === 'ai')}
+      >
+        <Sparkles size={18} />
       </button>
 
       <div className="flex-1" />

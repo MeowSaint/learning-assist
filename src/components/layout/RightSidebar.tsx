@@ -10,8 +10,13 @@ import {
   Quote,
   Trash2
 } from 'lucide-react';
-import { PLANNER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
+import {
+  BROWSER_TAB_ID,
+  PLANNER_TAB_ID,
+  useWorkspaceStore
+} from '../../stores/useWorkspaceStore';
 import type { BacklinkItem, RightSidebarTab } from '../../types/ipc';
+import { AiAssistantPanel } from '../ai/AiAssistantPanel';
 import {
   calculateProjectProgress,
   getTodayStr,
@@ -67,12 +72,15 @@ export const RightSidebar: React.FC = () => {
   const activeFile = panes[activePane].activeTab;
   const otherFile = panes[activePane === 'left' ? 'right' : 'left'].activeTab;
 
+  const isSpecialTab = (p: string | null) =>
+    p === PLANNER_TAB_ID || p === BROWSER_TAB_ID;
+
   // Pick note for outline/backlinks (prefer active pane if note, else other pane)
   const noteFile =
-    (activeFile && activeFile !== PLANNER_TAB_ID && !activeFile.toLowerCase().endsWith('.pdf')
+    (activeFile && !isSpecialTab(activeFile) && !activeFile.toLowerCase().endsWith('.pdf')
       ? activeFile
       : null) ??
-    (otherFile && otherFile !== PLANNER_TAB_ID && !otherFile.toLowerCase().endsWith('.pdf')
+    (otherFile && !isSpecialTab(otherFile) && !otherFile.toLowerCase().endsWith('.pdf')
       ? otherFile
       : null);
 
@@ -173,6 +181,7 @@ export const RightSidebar: React.FC = () => {
           {tabBtn('backlinks', '双链')}
           {tabBtn('annotations', '批注')}
           {tabBtn('progress', '进度')}
+          {tabBtn('ai', 'AI')}
         </div>
 
         <button
@@ -467,6 +476,8 @@ export const RightSidebar: React.FC = () => {
             )}
           </div>
         )}
+
+        {rightTab === 'ai' && <AiAssistantPanel />}
       </div>
     </aside>
   );

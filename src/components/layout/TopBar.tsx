@@ -28,11 +28,16 @@ export const TopBar: React.FC = () => {
     closeWorkspace,
     createSampleWorkspace,
     setCommandPaletteOpen,
-    setSettingsModalOpen
+    setSettingsModalOpen,
+    setWorkspaceMenuOpen
   } = useWorkspaceStore();
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setWorkspaceMenuOpen(menuOpen);
+  }, [menuOpen, setWorkspaceMenuOpen]);
   const [menuPos, setMenuPos] = useState<{ left: number; top: number }>({ left: 16, top: 62 });
   const wsBtnRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);

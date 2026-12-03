@@ -1,11 +1,15 @@
-import { app, BrowserWindow, dialog, ipcMain, net, protocol, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, shell } from 'electron';
 import type { FSWatcher } from 'chokidar';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type {
+  AiChatRequest,
+  AiProviderId,
   AppInfo,
+  AppSettings,
   AppSettingsPatch,
+  BrowserBounds,
   CreateMilestoneInput,
   CreateProjectInput,
   CreateTaskInput,
@@ -19,7 +23,11 @@ import type {
   WorkspacePrefs
 } from '../src/types/ipc.js';
 import { DbService } from './services/dbService.js';
+import { SecretStore } from './services/secretService.js';
+import { AiService } from './services/ai/aiService.js';
+import { BrowserService } from './services/browserService.js';
 import {
+  DEFAULT_APP_SETTINGS,
   THEME_CANVAS_COLORS,
   loadAppSettings,
   resetAppSettings,
@@ -71,6 +79,10 @@ const dbService = new DbService();
 let mainWindow: BrowserWindow | null = null;
 let currentWorkspaceRoot: string | null = null;
 let workspaceWatcher: FSWatcher | null = null;
+let cachedSettings: AppSettings = DEFAULT_APP_SETTINGS;
+let secretStore: SecretStore;
+let aiService: AiService;
+let browserService: BrowserService;
 
 function getAppConfigPath(): string {
   return path.join(app.getPath('userData'), 'app-config.json');
@@ -78,6 +90,10 @@ function getAppConfigPath(): string {
 
 function getAppSettingsPath(): string {
   return path.join(app.getPath('userData'), 'app-settings.json');
+}
+
+function getAppSecretsPath(): string {
+  return path.join(app.getPath('userData'), 'secrets.json');
 }
 
 async function readAppInfo(): Promise<AppInfo> {
@@ -115,6 +131,7 @@ async function clearLastWorkspace(): Promise<void> {
 }
 
 async function closeWorkspaceInternal(): Promise<void> {
+  browserService?.disposeAll();
   if (workspaceWatcher) {
     await workspaceWatcher.close();
     workspaceWatcher = null;
@@ -280,6 +297,7 @@ function registerIpcHandlers(): void {
     dbService.setFileTags('01_线性代数强化/resources/线性代数习题要点.docx', ['习题']);
     dbService.setFileTags('01_线性代数强化/notes/快速入门指南.md', ['指南']);
     dbService.seedSampleProjectIfEmpty();
+    dbService.seedDefaultBookmarksIfEmpty();
     result.tagsByFile = dbService.getTagsMap();
     if (result.prefs.panes.left.tabs.length === 0 && result.prefs.panes.right.tabs.length === 0) {
       result.prefs.splitEnabled = true;
@@ -365,11 +383,18 @@ function registerIpcHandlers(): void {
       savePastedImage(requireWorkspaceRoot(), noteRelPath, base64Data, ext, folderName)
   );
 
-  ipcMain.handle('settings:get', () => loadAppSettings(getAppSettingsPath()));
-  ipcMain.handle('settings:update', (_e, patch: AppSettingsPatch) =>
-    updateAppSettings(getAppSettingsPath(), patch)
-  );
-  ipcMain.handle('settings:reset', () => resetAppSettings(getAppSettingsPath()));
+  ipcMain.handle('settings:get', async () => {
+    cachedSettings = await loadAppSettings(getAppSettingsPath());
+    return cachedSettings;
+  });
+  ipcMain.handle('settings:update', async (_e, patch: AppSettingsPatch) => {
+    cachedSettings = await updateAppSettings(getAppSettingsPath(), patch);
+    return cachedSettings;
+  });
+  ipcMain.handle('settings:reset', async () => {
+    cachedSettings = await resetAppSettings(getAppSettingsPath());
+    return cachedSettings;
+  });
 
   ipcMain.handle('db:search', (_e, query: string) => dbService.search(query));
   ipcMain.handle('db:getAllTags', () => dbService.getAllTags());
@@ -477,6 +502,74 @@ function registerIpcHandlers(): void {
   ipcMain.handle('planner:logSession', (_e, input: LogSessionInput) =>
     dbService.logStudySession(input)
   );
+
+  // Phase 4: AI dual-channel hub
+  ipcMain.handle('ai:getSecretStatus', () => secretStore.getStatus());
+  ipcMain.handle('ai:setSecret', (_e, provider: AiProviderId, secret: string) =>
+    secretStore.setSecret(provider, secret)
+  );
+  ipcMain.handle('ai:checkHealth', async (_e, provider: AiProviderId) => {
+    const s = await loadAppSettings(getAppSettingsPath());
+    cachedSettings = s;
+    return aiService.checkHealth(provider, s);
+  });
+  ipcMain.handle('ai:listModels', async (_e, provider: AiProviderId) => {
+    const s = await loadAppSettings(getAppSettingsPath());
+    cachedSettings = s;
+    return aiService.listModels(provider, s);
+  });
+  ipcMain.handle('ai:startStream', async (_e, req: AiChatRequest) => {
+    const s = await loadAppSettings(getAppSettingsPath());
+    cachedSettings = s;
+    void aiService.startStream(req, s, (chunk) => {
+      mainWindow?.webContents.send('ai:stream-chunk', chunk);
+    });
+  });
+  ipcMain.handle('ai:abortStream', (_e, requestId: string) => {
+    aiService.abortStream(requestId);
+  });
+
+  // Phase 4: Built-in WebContentsView Browser & Web Clipper
+  ipcMain.handle('browser:getTabs', () => browserService.getTabsSnapshot());
+  ipcMain.handle('browser:createTab', (_e, url?: string) => browserService.createTab(url));
+  ipcMain.handle('browser:activateTab', (_e, tabId: string) => browserService.activateTab(tabId));
+  ipcMain.handle('browser:closeTab', (_e, tabId: string) => browserService.closeTab(tabId));
+  ipcMain.handle('browser:navigate', (_e, url: string, tabId?: string) =>
+    browserService.navigate(url, tabId)
+  );
+  ipcMain.handle('browser:goBack', (_e, tabId?: string) => browserService.goBack(tabId));
+  ipcMain.handle('browser:goForward', (_e, tabId?: string) => browserService.goForward(tabId));
+  ipcMain.handle('browser:reload', (_e, tabId?: string) => browserService.reload(tabId));
+  ipcMain.handle('browser:setZoom', (_e, factor: number, tabId?: string) =>
+    browserService.setZoom(factor, tabId)
+  );
+  ipcMain.handle('browser:findInPage', (_e, query: string, forward?: boolean, tabId?: string) =>
+    browserService.findInPage(query, forward, tabId)
+  );
+  ipcMain.handle('browser:stopFindInPage', (_e, tabId?: string) =>
+    browserService.stopFindInPage(tabId)
+  );
+  ipcMain.handle('browser:toggleDevTools', (_e, tabId?: string) =>
+    browserService.toggleDevTools(tabId)
+  );
+  ipcMain.handle('browser:setBounds', (_e, bounds: BrowserBounds) =>
+    browserService.setBounds(bounds)
+  );
+  ipcMain.handle('browser:setVisible', (_e, visible: boolean) =>
+    browserService.setVisible(visible)
+  );
+  ipcMain.handle('browser:setDownloadTargetDir', (_e, relDir: string) =>
+    browserService.setDownloadTargetDir(relDir)
+  );
+  ipcMain.handle('browser:clipPage', (_e, clipsDirRel?: string) =>
+    browserService.clipActivePage(clipsDirRel)
+  );
+  ipcMain.handle('browser:extractPageContext', () => browserService.extractActivePageContext());
+  ipcMain.handle('browser:listBookmarks', () => dbService.listBookmarks());
+  ipcMain.handle('browser:addBookmark', (_e, title: string, url: string) =>
+    dbService.addBookmark(title, url)
+  );
+  ipcMain.handle('browser:deleteBookmark', (_e, id: string) => dbService.deleteBookmark(id));
 }
 
 app.whenReady().then(async () => {
@@ -494,8 +587,44 @@ app.whenReady().then(async () => {
     }
   });
 
-  registerIpcHandlers();
   const startupSettings = await loadAppSettings(getAppSettingsPath());
+  cachedSettings = startupSettings;
+  secretStore = new SecretStore(getAppSecretsPath(), safeStorage);
+  aiService = new AiService(secretStore);
+  browserService = new BrowserService({
+    getMainWindow: () => mainWindow,
+    getWorkspaceRoot: () => currentWorkspaceRoot,
+    getDefaultHomeUrl: () => cachedSettings.browser.homeUrl,
+    getDefaultDownloadSubfolder: () => cachedSettings.browser.downloadSubfolder,
+    getDefaultClipsSubfolder: () => cachedSettings.browser.clipsSubfolder,
+    onTabsChanged: (tabs, activeTabId) => {
+      mainWindow?.webContents.send('browser:tabs-changed', { tabs, activeTabId });
+    },
+    onDownloadUpdated: (item) => {
+      mainWindow?.webContents.send('browser:download-updated', item);
+    },
+    onSelectionAction: (ev) => {
+      mainWindow?.webContents.send('browser:selection-action', ev);
+    },
+    onFileSavedInWorkspace: async (relPath) => {
+      if (!currentWorkspaceRoot) return;
+      try {
+        await dbService.upsertFile(currentWorkspaceRoot, relPath);
+        const nextTree = await buildFileTree(currentWorkspaceRoot);
+        const nextTags = dbService.getTagsMap();
+        mainWindow?.webContents.send('workspace:fs-changed', {
+          eventType: 'add',
+          relPath,
+          tree: nextTree,
+          tagsByFile: nextTags
+        });
+      } catch (err) {
+        console.error('[browser] post-save index error:', err);
+      }
+    }
+  });
+
+  registerIpcHandlers();
   const bg =
     startupSettings.appearance.customCanvasColor ??
     THEME_CANVAS_COLORS[startupSettings.appearance.themeId] ??
@@ -510,6 +639,7 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', async () => {
+  browserService?.disposeAll();
   if (workspaceWatcher) {
     await workspaceWatcher.close();
     workspaceWatcher = null;

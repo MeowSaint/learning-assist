@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo } from 'react';
-import { CalendarCheck, CheckCircle2, Keyboard, RotateCcw, Timer } from 'lucide-react';
-import { PLANNER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
+import { CalendarCheck, CheckCircle2, Keyboard, RotateCcw, Sparkles, Timer } from 'lucide-react';
+import {
+  BROWSER_TAB_ID,
+  PLANNER_TAB_ID,
+  useWorkspaceStore
+} from '../../stores/useWorkspaceStore';
 import { calculateProjectProgress, type ProgressHealthGrade } from '../../utils/progressEngine';
 
 const HEALTH_STATUS_META: Record<
@@ -28,13 +32,16 @@ export const StatusBar: React.FC = () => {
     plannerSnapshot,
     activeProjectId,
     focusedTaskId,
+    settings,
+    aiStreamingRequestId,
     setVimEnabled,
     togglePomodoro,
     resetPomodoro,
     tickPomodoro,
     setTimerMode,
     commitFocusSession,
-    openPlanner
+    openPlanner,
+    setRightTab
   } = useWorkspaceStore();
 
   useEffect(() => {
@@ -47,11 +54,14 @@ export const StatusBar: React.FC = () => {
 
   const activeFile = panes[activePane].activeTab;
   const isPlanner = activeFile === PLANNER_TAB_ID;
+  const isBrowser = activeFile === BROWSER_TAB_ID;
   const activeFileName = isPlanner
     ? '学习规划'
-    : activeFile
-      ? activeFile.split('/').pop()
-      : '无打开文件';
+    : isBrowser
+      ? '内置浏览器'
+      : activeFile
+        ? activeFile.split('/').pop()
+        : '无打开文件';
 
   const displaySec = timerMode === 'pomodoro' ? pomoSec : stopwatchSec;
   const mm = String(Math.floor(displaySec / 60)).padStart(2, '0');
@@ -96,7 +106,7 @@ export const StatusBar: React.FC = () => {
           </span>
         </span>
 
-        {activeFile && !isPlanner && !activeFile.toLowerCase().endsWith('.pdf') && (
+        {activeFile && !isPlanner && !isBrowser && !activeFile.toLowerCase().endsWith('.pdf') && (
           <span className="hidden md:inline shrink-0" style={{ color: 'var(--text-soft)' }}>
             行 {cursorStatus.line} · 列 {cursorStatus.col} · {cursorStatus.chars} 字符
           </span>
@@ -160,6 +170,24 @@ export const StatusBar: React.FC = () => {
             <span className="truncate">聚焦: {focusedTask.title}</span>
           </button>
         )}
+
+        <button
+          onClick={() => setRightTab('ai')}
+          title="点击打开右侧 AI 助手面板"
+          className="hidden sm:flex items-center gap-1 px-2 py-0.5 rounded-[6px] text-[11px] font-medium cursor-pointer transition-colors max-w-[155px]"
+          style={{
+            background: aiStreamingRequestId ? 'var(--accent-soft)' : 'var(--surface-alt)',
+            color: aiStreamingRequestId ? 'var(--accent)' : 'var(--text-muted)',
+            border: `1px solid ${aiStreamingRequestId ? 'var(--accent)' : 'var(--border)'}`
+          }}
+        >
+          <Sparkles size={11} className={aiStreamingRequestId ? 'animate-pulse shrink-0' : 'shrink-0'} />
+          <span className="truncate">
+            {settings.ai.activeProvider === 'magpie'
+              ? `Magpie · ${settings.ai.magpieModel || '网关'}`
+              : settings.ai.deepseekModel}
+          </span>
+        </button>
 
         <button
           onClick={() => setVimEnabled(!vimEnabled)}

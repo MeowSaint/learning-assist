@@ -30,6 +30,10 @@ export const CommandPalette: React.FC = () => {
     setSettingsModalOpen,
     openFile,
     openPlanner,
+    openBrowser,
+    setRightTab,
+    clipCurrentWebPage,
+    updateSettings,
     openDirectoryDialog,
     closeWorkspace,
     createSampleWorkspace,
@@ -96,6 +100,36 @@ export const CommandPalette: React.FC = () => {
         label: '打开学习进度与诊断仪表盘（燃尽图）',
         badge: '规划',
         run: () => openPlanner(undefined, 'dashboard')
+      },
+      {
+        id: 'browser:open',
+        label: '打开内置学习浏览器（WebContentsView）',
+        badge: '浏览器',
+        run: () => void openBrowser()
+      },
+      {
+        id: 'browser:clip',
+        label: '一键剪藏当前网页为 Markdown 笔记 (Web Clipper)',
+        badge: '剪藏',
+        run: () => void clipCurrentWebPage()
+      },
+      {
+        id: 'ai:open',
+        label: '打开右侧 AI 学习助手（DeepSeek / Magpie）',
+        badge: 'AI',
+        run: () => setRightTab('ai')
+      },
+      {
+        id: 'ai:deepseek',
+        label: '切换 AI 通道为 DeepSeek 官方',
+        badge: 'AI',
+        run: () => void updateSettings({ ai: { activeProvider: 'deepseek' } })
+      },
+      {
+        id: 'ai:magpie',
+        label: '切换 AI 通道为 Magpie 本地网关',
+        badge: 'AI',
+        run: () => void updateSettings({ ai: { activeProvider: 'magpie' } })
       },
       {
         id: 'app:settings',
@@ -165,6 +199,10 @@ export const CommandPalette: React.FC = () => {
     setSettingsModalOpen,
     openFile,
     openPlanner,
+    openBrowser,
+    setRightTab,
+    clipCurrentWebPage,
+    updateSettings,
     openDirectoryDialog,
     setSettingsModalOpen,
     setTheme,

@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type {
+  AiProviderId,
   AppSettings,
   AppSettingsPatch,
   DensityMode,
@@ -23,6 +24,7 @@ const VALID_TEX_COMPILERS = new Set<TexCompilerPreference>([
   'pdflatex'
 ]);
 const VALID_OFFICE_VIEWS = new Set<OfficeViewPreference>(['auto', 'fast', 'pdf']);
+const VALID_AI_PROVIDERS = new Set<AiProviderId>(['deepseek', 'magpie']);
 
 export const THEME_CANVAS_COLORS: Record<ThemeId, string> = {
   sky: '#eaf0f7',
@@ -63,6 +65,22 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     customTexBinDir: '',
     customSofficePath: '',
     officeDefaultView: 'auto'
+  },
+  ai: {
+    activeProvider: 'deepseek',
+    deepseekBaseUrl: 'https://api.deepseek.com',
+    deepseekModel: 'deepseek-chat',
+    magpieBaseUrl: 'http://127.0.0.1:3425/v1',
+    magpieModel: '',
+    temperature: 0.7,
+    maxTokens: 4096,
+    systemPrompt:
+      '你是 learningAssist 内置的学术与深度学习助手。请使用清晰的结构化 Markdown 与 LaTeX 数学公式（$...$ / $$...$$）作答，注重推导严谨性与可落地建议。'
+  },
+  browser: {
+    homeUrl: 'https://arxiv.org',
+    downloadSubfolder: 'resources',
+    clipsSubfolder: 'clips'
   }
 };
 
@@ -89,6 +107,8 @@ export function mergeAppSettings(base: AppSettings, patch?: AppSettingsPatch | n
   const rdPatch = patch?.reader ?? {};
   const genPatch = patch?.general ?? {};
   const tcPatch = patch?.toolchain ?? {};
+  const aiPatch = patch?.ai ?? {};
+  const brPatch = patch?.browser ?? {};
 
   const themeId =
     appPatch.themeId && VALID_THEMES.has(appPatch.themeId)
@@ -179,6 +199,48 @@ export function mergeAppSettings(base: AppSettings, patch?: AppSettingsPatch | n
         tcPatch.officeDefaultView && VALID_OFFICE_VIEWS.has(tcPatch.officeDefaultView)
           ? tcPatch.officeDefaultView
           : base.toolchain.officeDefaultView
+    },
+    ai: {
+      activeProvider:
+        aiPatch.activeProvider && VALID_AI_PROVIDERS.has(aiPatch.activeProvider)
+          ? aiPatch.activeProvider
+          : base.ai.activeProvider,
+      deepseekBaseUrl:
+        typeof aiPatch.deepseekBaseUrl === 'string' && aiPatch.deepseekBaseUrl.trim()
+          ? aiPatch.deepseekBaseUrl.trim().replace(/\/+$/, '')
+          : base.ai.deepseekBaseUrl,
+      deepseekModel:
+        typeof aiPatch.deepseekModel === 'string' && aiPatch.deepseekModel.trim()
+          ? aiPatch.deepseekModel.trim()
+          : base.ai.deepseekModel,
+      magpieBaseUrl:
+        typeof aiPatch.magpieBaseUrl === 'string' && aiPatch.magpieBaseUrl.trim()
+          ? aiPatch.magpieBaseUrl.trim().replace(/\/+$/, '')
+          : base.ai.magpieBaseUrl,
+      magpieModel:
+        typeof aiPatch.magpieModel === 'string' ? aiPatch.magpieModel.trim() : base.ai.magpieModel,
+      temperature: Number(
+        clamp(aiPatch.temperature ?? base.ai.temperature, 0, 2, 0.7).toFixed(2)
+      ),
+      maxTokens: Math.round(clamp(aiPatch.maxTokens ?? base.ai.maxTokens, 256, 32768, 4096)),
+      systemPrompt:
+        typeof aiPatch.systemPrompt === 'string' && aiPatch.systemPrompt.trim()
+          ? aiPatch.systemPrompt
+          : base.ai.systemPrompt
+    },
+    browser: {
+      homeUrl:
+        typeof brPatch.homeUrl === 'string' && /^https?:\/\//i.test(brPatch.homeUrl.trim())
+          ? brPatch.homeUrl.trim()
+          : base.browser.homeUrl,
+      downloadSubfolder: sanitizeFolderName(
+        brPatch.downloadSubfolder ?? base.browser.downloadSubfolder,
+        'resources'
+      ),
+      clipsSubfolder: sanitizeFolderName(
+        brPatch.clipsSubfolder ?? base.browser.clipsSubfolder,
+        'clips'
+      )
     }
   };
 }

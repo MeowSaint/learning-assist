@@ -1,10 +1,12 @@
 import React, { useRef } from 'react';
-import { CalendarCheck, FileText, Plus, X } from 'lucide-react';
+import { CalendarCheck, FileText, Globe, Plus, X } from 'lucide-react';
 import {
+  BROWSER_TAB_ID,
   PLANNER_TAB_ID,
   useWorkspaceStore,
   type PaneId
 } from '../../stores/useWorkspaceStore';
+import { BrowserPane } from '../browser/BrowserPane';
 import { LatexEditorPane } from '../editor/LatexEditorPane';
 import { MarkdownEditorPane } from '../editor/MarkdownEditorPane';
 import { PlannerPane } from '../planner/PlannerPane';
@@ -69,13 +71,24 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
             pane.tabs.map((tabPath) => {
               const selected = tabPath === activeTab;
               const isPlanner = tabPath === PLANNER_TAB_ID;
-              const fileName = isPlanner ? '学习规划' : tabPath.split('/').pop() ?? tabPath;
-              const dirty = !isPlanner && Boolean(dirtyFiles[tabPath]);
+              const isBrowser = tabPath === BROWSER_TAB_ID;
+              const fileName = isPlanner
+                ? '学习规划'
+                : isBrowser
+                  ? '内置浏览器'
+                  : tabPath.split('/').pop() ?? tabPath;
+              const dirty = !isPlanner && !isBrowser && Boolean(dirtyFiles[tabPath]);
               return (
                 <div
                   key={tabPath}
                   onClick={() => openFile(tabPath, { pane: paneId })}
-                  title={isPlanner ? '学习计划、看板、甘特图与进度诊断' : tabPath}
+                  title={
+                    isPlanner
+                      ? '学习计划、看板、甘特图与进度诊断'
+                      : isBrowser
+                        ? '内置学习浏览器与 Web Clipper 网页剪藏'
+                        : tabPath
+                  }
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] text-[12px] cursor-pointer shrink-0 transition-colors"
                   style={{
                     background: selected ? 'var(--surface)' : 'transparent',
@@ -87,6 +100,8 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
                 >
                   {isPlanner ? (
                     <CalendarCheck size={12} className="shrink-0" />
+                  ) : isBrowser ? (
+                    <Globe size={12} className="shrink-0" />
                   ) : (
                     <FileText size={12} className="shrink-0" />
                   )}
@@ -133,6 +148,8 @@ const PaneCard: React.FC<PaneCardProps> = ({ paneId, style }) => {
         </div>
       ) : activeTab === PLANNER_TAB_ID ? (
         <PlannerPane paneId={paneId} />
+      ) : activeTab === BROWSER_TAB_ID ? (
+        <BrowserPane paneId={paneId} />
       ) : activeTab.toLowerCase().endsWith('.pdf') ? (
         <PdfViewerPane paneId={paneId} relPath={activeTab} />
       ) : activeTab.toLowerCase().endsWith('.tex') ? (

@@ -9,6 +9,7 @@ import {
   List,
   Quote,
   Search,
+  Sparkles,
   ZoomIn,
   ZoomOut
 } from 'lucide-react';
@@ -649,6 +650,29 @@ export const PdfViewerPane: React.FC<PdfViewerPaneProps> = ({
           >
             <Highlighter size={12} />
             <span>高亮批注</span>
+          </button>
+
+          <button
+            onClick={() => {
+              useWorkspaceStore
+                .getState()
+                .askAiWithSelection(
+                  selectionPopup.text,
+                  `${fileName} (P.${selectionPopup.page})`,
+                  `请结合《${fileName}》第 ${selectionPopup.page} 页的这段原文，为我详细解释核心概念与推导细节：`
+                );
+              setSelectionPopup(null);
+              window.getSelection()?.removeAllRanges();
+            }}
+            className="flex items-center gap-1 px-2.5 py-1 rounded-[7px] text-[11.5px] font-semibold cursor-pointer"
+            style={{
+              background: 'var(--accent-soft)',
+              color: 'var(--accent)',
+              border: '1px solid var(--accent)'
+            }}
+          >
+            <Sparkles size={12} />
+            <span>问 AI</span>
           </button>
 
           <button
