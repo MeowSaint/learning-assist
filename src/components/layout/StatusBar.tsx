@@ -1,11 +1,7 @@
 import React, { useEffect, useMemo } from 'react';
 import { CalendarCheck, CheckCircle2, Keyboard, RotateCcw, Sparkles, Timer } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import {
-  BROWSER_TAB_ID,
-  PLANNER_TAB_ID,
-  useWorkspaceStore
-} from '../../stores/useWorkspaceStore';
+import { PLANNER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import { calculateProjectProgress, type ProgressHealthGrade } from '../../utils/progressEngine';
 
 const HEALTH_STATUS_META: Record<
@@ -238,14 +234,11 @@ export const StatusBar: React.FC = () => {
   );
 
   const isPlanner = activeFile === PLANNER_TAB_ID;
-  const isBrowser = activeFile === BROWSER_TAB_ID;
   const activeFileName = isPlanner
     ? '学习规划'
-    : isBrowser
-      ? '内置浏览器'
-      : activeFile
-        ? activeFile.split('/').pop()
-        : '无打开文件';
+    : activeFile
+      ? activeFile.split('/').pop()
+      : '无打开文件';
 
   return (
     <footer
@@ -264,7 +257,7 @@ export const StatusBar: React.FC = () => {
           </span>
         </span>
 
-        {activeFile && !isPlanner && !isBrowser && !activeFile.toLowerCase().endsWith('.pdf') && (
+        {activeFile && !isPlanner && !activeFile.toLowerCase().endsWith('.pdf') && (
           <CursorStatusBadge />
         )}
 

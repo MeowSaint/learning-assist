@@ -5,7 +5,6 @@ import {
   Cpu,
   FileEdit,
   FolderCog,
-  Globe,
   KeyRound,
   Palette,
   RefreshCw,
@@ -123,15 +122,12 @@ export const SettingsModal: React.FC = () => {
   const [toolchainStatus, setToolchainStatus] = useState<ToolchainStatus | null>(null);
   const [detectingToolchain, setDetectingToolchain] = useState(false);
 
-  // Phase 4: AI & Browser settings drafts
+  // Phase 4: AI settings drafts
   const [dsUrlDraft, setDsUrlDraft] = useState(settings.ai.deepseekBaseUrl);
   const [dsKeyInput, setDsKeyInput] = useState('');
   const [mpUrlDraft, setMpUrlDraft] = useState(settings.ai.magpieBaseUrl);
   const [mpKeyInput, setMpKeyInput] = useState('');
   const [sysPromptDraft, setSysPromptDraft] = useState(settings.ai.systemPrompt);
-  const [homeUrlDraft, setHomeUrlDraft] = useState(settings.browser.homeUrl);
-  const [dlFolderDraft, setDlFolderDraft] = useState(settings.browser.downloadSubfolder);
-  const [clipsFolderDraft, setClipsFolderDraft] = useState(settings.browser.clipsSubfolder);
   const [checkingProvider, setCheckingProvider] = useState<AiProviderId | null>(null);
 
   const runDetectToolchain = async () => {
@@ -151,9 +147,6 @@ export const SettingsModal: React.FC = () => {
     setDsUrlDraft(settings.ai.deepseekBaseUrl);
     setMpUrlDraft(settings.ai.magpieBaseUrl);
     setSysPromptDraft(settings.ai.systemPrompt);
-    setHomeUrlDraft(settings.browser.homeUrl);
-    setDlFolderDraft(settings.browser.downloadSubfolder);
-    setClipsFolderDraft(settings.browser.clipsSubfolder);
   }, [
     settings.editor.pasteImageFolder,
     settings.toolchain.customTexBinDir,
@@ -161,9 +154,6 @@ export const SettingsModal: React.FC = () => {
     settings.ai.deepseekBaseUrl,
     settings.ai.magpieBaseUrl,
     settings.ai.systemPrompt,
-    settings.browser.homeUrl,
-    settings.browser.downloadSubfolder,
-    settings.browser.clipsSubfolder,
     settingsModalOpen
   ]);
 
@@ -195,7 +185,7 @@ export const SettingsModal: React.FC = () => {
     { id: 'editor', label: '编辑器与笔记', Icon: FileEdit },
     { id: 'reader', label: '阅读与专注', Icon: BookOpen },
     { id: 'general', label: '工作区与通用', Icon: FolderCog },
-    { id: 'ai', label: 'AI 通道与浏览器', Icon: Sparkles },
+    { id: 'ai', label: 'AI 助手通道', Icon: Sparkles },
     { id: 'future', label: '本地工具链', Icon: Cpu }
   ];
 
@@ -1005,70 +995,14 @@ export const SettingsModal: React.FC = () => {
                   )}
                 </div>
 
-                {/* 对话参数与内置浏览器默认设置 */}
+                {/* 对话生成参数 */}
                 <div
                   className="p-3.5 rounded-[10px] flex flex-col gap-2.5"
                   style={{ background: 'var(--surface-alt)', border: '1px solid var(--border)' }}
                 >
                   <div className="font-semibold text-[13px] flex items-center gap-1.5">
-                    <Globe size={14} style={{ color: 'var(--accent)' }} />
-                    <span>内置浏览器与 AI 生成参数</span>
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <div className="flex flex-col gap-1 sm:col-span-1">
-                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
-                        浏览器默认主页
-                      </span>
-                      <input
-                        value={homeUrlDraft}
-                        onChange={(e) => setHomeUrlDraft(e.target.value)}
-                        onBlur={() =>
-                          void updateSettings({ browser: { homeUrl: homeUrlDraft } })
-                        }
-                        className="px-2 py-1 rounded-[7px] text-[11.5px] font-mono outline-none"
-                        style={{
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border-strong)',
-                          color: 'var(--text)'
-                        }}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
-                        默认下载目录
-                      </span>
-                      <input
-                        value={dlFolderDraft}
-                        onChange={(e) => setDlFolderDraft(e.target.value)}
-                        onBlur={() =>
-                          void updateSettings({ browser: { downloadSubfolder: dlFolderDraft } })
-                        }
-                        className="px-2 py-1 rounded-[7px] text-[11.5px] font-mono outline-none"
-                        style={{
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border-strong)',
-                          color: 'var(--text)'
-                        }}
-                      />
-                    </div>
-                    <div className="flex flex-col gap-1">
-                      <span className="text-[11px]" style={{ color: 'var(--text-soft)' }}>
-                        网页剪藏目录
-                      </span>
-                      <input
-                        value={clipsFolderDraft}
-                        onChange={(e) => setClipsFolderDraft(e.target.value)}
-                        onBlur={() =>
-                          void updateSettings({ browser: { clipsSubfolder: clipsFolderDraft } })
-                        }
-                        className="px-2 py-1 rounded-[7px] text-[11.5px] font-mono outline-none"
-                        style={{
-                          background: 'var(--surface)',
-                          border: '1px solid var(--border-strong)',
-                          color: 'var(--text)'
-                        }}
-                      />
-                    </div>
+                    <Sparkles size={14} style={{ color: 'var(--accent)' }} />
+                    <span>AI 生成参数与系统提示词</span>
                   </div>
 
                   <div className="grid grid-cols-2 gap-3 pt-1">

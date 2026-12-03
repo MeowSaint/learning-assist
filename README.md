@@ -45,16 +45,12 @@
   - **进度与诊断仪表盘**：纯 SVG **燃尽图 / 燃起图**切换，实时对比计划进度 $P_{\text{plan}}$ 与实际进度 $P_{\text{actual}}$，计算偏差 $\Delta P$、估时准确度系数、预计完成日期（ETA）与四级健康状态（超前 / 正常 / 滞后 / 风险预警）。
 - **一键智能重排与专注计时回写**：提供「逾期任务顺延重排」与「按当前真实速度重算排期」；底部状态栏集成**番茄钟 / 正计时秒表**，点击「记录」可将本次专注时长原子写入 `study_sessions` 并自动累加至当前聚焦任务的 `actualHours`。
 
-### 6. AI 双通道助教与内置学习浏览器（Phase 4）
+### 6. AI 双通道助教（Phase 4）
 - **双通道统一 AI 网关（`LLMProvider`）**：
   - **DeepSeek 官方直连**：支持 `deepseek-chat` 与 `deepseek-reasoner`（流式展示并折叠 `reasoning_content` 深度思考过程、上下文缓存命中与 Token/费用统计）；
   - **Magpie 本地统一网关（`yetone/magpie`，默认 `127.0.0.1:3425/v1`）**：支持服务健康检测与 `/v1/models` 动态模型及路由组拉取。
 - **操作系统级凭据安全存储**：通过 Electron `safeStorage`（Windows DPAPI）加密保存 API Key（测试/回退环境使用 AES-256-GCM），绝不以明文形式写入工作区目录或 Git 仓库。
-- **跨窗格「上下文胶囊」与场景模板**：右侧 AI 栏自动汇聚当前激活笔记、PDF 批注/划词、内置浏览器网页正文与项目进度诊断报告为可勾选胶囊，提供**概念精讲 / 提炼笔记 / Feynman 自测 / 规划诊断**模板及回答一键插入笔记。
-- **内置多标签学习浏览器（`WebContentsView`）与 Web Clipper**：
-  - 开启严格沙箱隔离（`contextIsolation: true`、`nodeIntegration: false`、`sandbox: true`）与独立登录会话，支持多标签、SQLite 书签栏、页内查找、缩放与开发者工具；
-  - **项目定向下载**：自动拦截下载事件并保存至工作区 `resources/`（可切换任意子目录）并自动触发全文索引；
-  - **一键网页剪藏（Web Clipper）**：净化导航/广告 DOM 并转换为带 YAML Frontmatter 的干净 Markdown 归档到 `clips/`；网页右键划词支持直接「发送到 AI 助手」或「摘录引用到当前笔记」。
+- **跨窗格「上下文胶囊」与场景模板**：右侧 AI 栏自动汇聚当前激活笔记、PDF 批注/划词与项目进度诊断报告为可勾选胶囊，提供**概念精讲 / 提炼笔记 / Feynman 自测 / 规划诊断**模板及回答一键插入笔记。
 
 ---
 
@@ -125,7 +121,7 @@ npm run test:smoke
 - [x] **Phase 1**：Markdown + Vim + KaTeX/Mermaid、PDF.js 划词锚点与批注、标签与 SQLite FTS5 检索
 - [x] **Phase 2**：LaTeX 编译与 SyncTeX 双向定位、DOCX/PPTX 双模预览与索引、移动文件自动修复双链
 - [x] **Phase 3**：学习项目三级规划（项目 / 阶段 / 任务）、看板/甘特图、计划 vs 实际进度偏差引擎与燃尽图
-- [x] **Phase 4**：AI 双通道接入（DeepSeek 官方 API + Magpie 本地网关）与内置学习浏览器（`WebContentsView` + Web Clipper）
+- [x] **Phase 4**：AI 双通道接入（DeepSeek 官方 API + Magpie 本地网关、系统加密凭据、上下文胶囊与诊断建议）
 - [ ] **Phase 5**：后台索引优化与 Windows 安装包（NSIS / MSIX）发布
 - [ ] **V2.0+**：Linux / macOS 跨平台适配及内嵌伪终端（`node-pty` + `xterm.js` 原生 Vim/Neovim 联动）
 
@@ -144,10 +140,8 @@ learningAssist/
 │       ├── linkService.ts           # 移动/重命名文件时的 Markdown 双链自动修复
 │       ├── sampleVault.ts           # 一键生成示例学习工作区（MD/TEX/PDF/DOCX/PPTX）
 │       ├── secretService.ts         # safeStorage / AES-256-GCM 加密凭据存储
-│       ├── settingsService.ts       # 全局软件默认设置持久化（含 AI 与浏览器配置）
+│       ├── settingsService.ts       # 全局软件默认设置持久化（含 AI 配置）
 │       ├── toolchainService.ts      # TeX/SyncTeX/LibreOffice 探测、编译、缓存转换与 OOXML 解析
-│       ├── browserService.ts        # Electron WebContentsView 多标签浏览器、定向下载与右键菜单
-│       ├── webClipper.ts            # 网页 DOM 正文抽取、HTML->Markdown 转换与剪藏归档
 │       └── ai/                      # LLMProvider 统一抽象、DeepSeek 与 Magpie 适配器
 │           ├── provider.ts
 │           ├── deepseekProvider.ts
@@ -156,7 +150,6 @@ learningAssist/
 ├── src/
 │   ├── components/
 │   │   ├── ai/                      # AI 助手侧栏（上下文胶囊、思考过程折叠、流式输出）
-│   │   ├── browser/                 # 内置浏览器工具条、书签、页内查找与下载管理面板
 │   │   ├── editor/                  # Markdown & LaTeX CodeMirror 6 + Vim 编辑器与预览
 │   │   ├── planner/                 # 学习规划工作台（大纲树、看板、甘特图与诊断仪表盘）
 │   │   ├── viewer/                  # PDF.js 阅读器与 DOCX/PPTX Office 阅读器

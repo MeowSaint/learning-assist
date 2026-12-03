@@ -4,7 +4,6 @@ import {
   Columns2,
   Files,
   FolderOpen,
-  Globe,
   PanelRight,
   Search,
   Settings,
@@ -13,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import type { LeftSidebarTab } from '../../types/ipc';
-import { BROWSER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
+import { useWorkspaceStore } from '../../stores/useWorkspaceStore';
 
 export const ActivityBar: React.FC = () => {
   const {
@@ -22,13 +21,11 @@ export const ActivityBar: React.FC = () => {
     rightTab,
     rightCollapsed,
     splitEnabled,
-    activePaneTab,
     setLeftTab,
     setRightTab,
     toggleLeftCollapsed,
     toggleRightCollapsed,
     toggleSplit,
-    openBrowser,
     openDirectoryDialog,
     setSettingsModalOpen
   } = useWorkspaceStore(
@@ -38,13 +35,11 @@ export const ActivityBar: React.FC = () => {
       rightTab: s.rightTab,
       rightCollapsed: s.rightCollapsed,
       splitEnabled: s.splitEnabled,
-      activePaneTab: s.panes[s.activePane].activeTab,
       setLeftTab: s.setLeftTab,
       setRightTab: s.setRightTab,
       toggleLeftCollapsed: s.toggleLeftCollapsed,
       toggleRightCollapsed: s.toggleRightCollapsed,
       toggleSplit: s.toggleSplit,
-      openBrowser: s.openBrowser,
       openDirectoryDialog: s.openDirectoryDialog,
       setSettingsModalOpen: s.setSettingsModalOpen
     }))
@@ -102,15 +97,6 @@ export const ActivityBar: React.FC = () => {
         style={btnStyle(!leftCollapsed && leftTab === 'tags')}
       >
         <Tags size={18} />
-      </button>
-
-      <button
-        onClick={() => void openBrowser()}
-        title="内置学习浏览器与 Web Clipper"
-        className="grid place-items-center w-[36px] h-[36px] rounded-[10px] border-none cursor-pointer transition-colors"
-        style={btnStyle(activePaneTab === BROWSER_TAB_ID)}
-      >
-        <Globe size={18} />
       </button>
 
       <button

@@ -4,7 +4,6 @@ import {
   ChevronRight,
   Copy,
   FilePlus2,
-  Globe,
   RefreshCw,
   Send,
   Settings,
@@ -15,7 +14,6 @@ import {
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import {
-  BROWSER_TAB_ID,
   PLANNER_TAB_ID,
   useWorkspaceStore,
   type AiChatMessage
@@ -213,7 +211,6 @@ export const AiAssistantPanel: React.FC = () => {
     aiStreamingRequestId,
     aiSelectionContext,
     aiDraftPrompt,
-    browserTabs,
     updateSettings,
     setSettingsModalOpen,
     refreshAiStatus,
@@ -242,7 +239,6 @@ export const AiAssistantPanel: React.FC = () => {
       aiStreamingRequestId: s.aiStreamingRequestId,
       aiSelectionContext: s.aiSelectionContext,
       aiDraftPrompt: s.aiDraftPrompt,
-      browserTabs: s.browserTabs,
       updateSettings: s.updateSettings,
       setSettingsModalOpen: s.setSettingsModalOpen,
       refreshAiStatus: s.refreshAiStatus,
@@ -261,7 +257,6 @@ export const AiAssistantPanel: React.FC = () => {
   const [input, setInput] = useState('');
   const [useNoteCtx, setUseNoteCtx] = useState(true);
   const [usePdfCtx, setUsePdfCtx] = useState(true);
-  const [useBrowserCtx, setUseBrowserCtx] = useState(true);
   const [useProjectCtx, setUseProjectCtx] = useState(false);
 
   const feedRef = useRef<HTMLDivElement | null>(null);
@@ -299,7 +294,6 @@ export const AiAssistantPanel: React.FC = () => {
     Boolean(
       p &&
         p !== PLANNER_TAB_ID &&
-        p !== BROWSER_TAB_ID &&
         !p.toLowerCase().endsWith('.pdf') &&
         /\.(md|markdown|tex|txt)$/i.test(p)
     );
@@ -310,9 +304,6 @@ export const AiAssistantPanel: React.FC = () => {
   const pdfFile =
     (activeTab && activeTab.toLowerCase().endsWith('.pdf') ? activeTab : null) ??
     (otherTab && otherTab.toLowerCase().endsWith('.pdf') ? otherTab : null);
-
-  const browserOpen =
-    activeTab === BROWSER_TAB_ID || otherTab === BROWSER_TAB_ID || browserTabs.length > 0;
 
   const activeProject = useMemo(
     () =>
@@ -373,20 +364,6 @@ export const AiAssistantPanel: React.FC = () => {
         label: `PDF: ${pdfFile.split('/').pop()}`,
         content: pdfSummary
       });
-    }
-
-    if (useBrowserCtx && browserOpen) {
-      try {
-        const pageCtx = await window.learningAssist.browser.extractPageContext();
-        if (pageCtx && pageCtx.text.trim()) {
-          blocks.push({
-            label: `网页: ${pageCtx.title}`,
-            content: `URL: ${pageCtx.url}\n\n${pageCtx.text}`
-          });
-        }
-      } catch {
-        // ignore if browser view not ready
-      }
     }
 
     if ((useProjectCtx || forceProjectCtx) && activeProject && projectReport) {
@@ -573,8 +550,6 @@ export const AiAssistantPanel: React.FC = () => {
           pillBtn(useNoteCtx, `笔记: ${noteFile.split('/').pop()}`, () => setUseNoteCtx((v) => !v))}
         {pdfFile &&
           pillBtn(usePdfCtx, `PDF: ${pdfFile.split('/').pop()}`, () => setUsePdfCtx((v) => !v))}
-        {browserOpen &&
-          pillBtn(useBrowserCtx, '当前网页正文', () => setUseBrowserCtx((v) => !v))}
         {activeProject &&
           pillBtn(useProjectCtx, `进度: ${activeProject.name}`, () =>
             setUseProjectCtx((v) => !v)
@@ -610,7 +585,7 @@ export const AiAssistantPanel: React.FC = () => {
               AI 学习助手就绪
             </div>
             <div className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-soft)' }}>
-              勾选上方「上下文胶囊」可免复制直接针对当前笔记、PDF 批注、网页或项目进度提问，支持 DeepSeek R1 思考链展示与一键插入笔记。
+              勾选上方「上下文胶囊」可免复制直接针对当前笔记、PDF 批注或项目进度提问，支持 DeepSeek R1 思考链展示与一键插入笔记。
             </div>
           </div>
         ) : (
@@ -674,14 +649,7 @@ export const AiAssistantPanel: React.FC = () => {
         />
         <div className="flex items-center justify-between gap-2">
           <span className="text-[10.5px] flex items-center gap-1" style={{ color: 'var(--text-soft)' }}>
-            {browserOpen ? (
-              <>
-                <Globe size={10} />
-                <span>浏览器已就绪</span>
-              </>
-            ) : (
-              <span>可点击模板一键开问</span>
-            )}
+            <span>可点击模板一键开问</span>
           </span>
           {aiStreamingRequestId ? (
             <button

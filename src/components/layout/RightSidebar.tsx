@@ -11,11 +11,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import {
-  BROWSER_TAB_ID,
-  PLANNER_TAB_ID,
-  useWorkspaceStore
-} from '../../stores/useWorkspaceStore';
+import { PLANNER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type { BacklinkItem, RightSidebarTab } from '../../types/ipc';
 import {
   calculateProjectProgress,
@@ -95,8 +91,7 @@ export const RightSidebar: React.FC = () => {
     }))
   );
 
-  const isSpecialTab = (p: string | null) =>
-    p === PLANNER_TAB_ID || p === BROWSER_TAB_ID;
+  const isSpecialTab = (p: string | null) => p === PLANNER_TAB_ID;
 
   // Pick note for outline/backlinks (prefer active pane if note, else other pane)
   const noteFile =

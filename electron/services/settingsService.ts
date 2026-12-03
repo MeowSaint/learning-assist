@@ -76,11 +76,6 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
     maxTokens: 4096,
     systemPrompt:
       '你是 learningAssist 内置的学术与深度学习助手。请使用清晰的结构化 Markdown 与 LaTeX 数学公式（$...$ / $$...$$）作答，注重推导严谨性与可落地建议。'
-  },
-  browser: {
-    homeUrl: 'https://arxiv.org',
-    downloadSubfolder: 'resources',
-    clipsSubfolder: 'clips'
   }
 };
 
@@ -108,7 +103,6 @@ export function mergeAppSettings(base: AppSettings, patch?: AppSettingsPatch | n
   const genPatch = patch?.general ?? {};
   const tcPatch = patch?.toolchain ?? {};
   const aiPatch = patch?.ai ?? {};
-  const brPatch = patch?.browser ?? {};
 
   const themeId =
     appPatch.themeId && VALID_THEMES.has(appPatch.themeId)
@@ -227,20 +221,6 @@ export function mergeAppSettings(base: AppSettings, patch?: AppSettingsPatch | n
         typeof aiPatch.systemPrompt === 'string' && aiPatch.systemPrompt.trim()
           ? aiPatch.systemPrompt
           : base.ai.systemPrompt
-    },
-    browser: {
-      homeUrl:
-        typeof brPatch.homeUrl === 'string' && /^https?:\/\//i.test(brPatch.homeUrl.trim())
-          ? brPatch.homeUrl.trim()
-          : base.browser.homeUrl,
-      downloadSubfolder: sanitizeFolderName(
-        brPatch.downloadSubfolder ?? base.browser.downloadSubfolder,
-        'resources'
-      ),
-      clipsSubfolder: sanitizeFolderName(
-        brPatch.clipsSubfolder ?? base.browser.clipsSubfolder,
-        'clips'
-      )
     }
   };
 }

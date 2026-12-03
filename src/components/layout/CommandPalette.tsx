@@ -31,9 +31,7 @@ export const CommandPalette: React.FC = () => {
     setSettingsModalOpen,
     openFile,
     openPlanner,
-    openBrowser,
     setRightTab,
-    clipCurrentWebPage,
     updateSettings,
     openDirectoryDialog,
     closeWorkspace,
@@ -54,9 +52,7 @@ export const CommandPalette: React.FC = () => {
       setSettingsModalOpen: s.setSettingsModalOpen,
       openFile: s.openFile,
       openPlanner: s.openPlanner,
-      openBrowser: s.openBrowser,
       setRightTab: s.setRightTab,
-      clipCurrentWebPage: s.clipCurrentWebPage,
       updateSettings: s.updateSettings,
       openDirectoryDialog: s.openDirectoryDialog,
       closeWorkspace: s.closeWorkspace,
@@ -125,18 +121,6 @@ export const CommandPalette: React.FC = () => {
         label: '打开学习进度与诊断仪表盘（燃尽图）',
         badge: '规划',
         run: () => openPlanner(undefined, 'dashboard')
-      },
-      {
-        id: 'browser:open',
-        label: '打开内置学习浏览器（WebContentsView）',
-        badge: '浏览器',
-        run: () => void openBrowser()
-      },
-      {
-        id: 'browser:clip',
-        label: '一键剪藏当前网页为 Markdown 笔记 (Web Clipper)',
-        badge: '剪藏',
-        run: () => void clipCurrentWebPage()
       },
       {
         id: 'ai:open',
@@ -224,9 +208,7 @@ export const CommandPalette: React.FC = () => {
     setSettingsModalOpen,
     openFile,
     openPlanner,
-    openBrowser,
     setRightTab,
-    clipCurrentWebPage,
     updateSettings,
     openDirectoryDialog,
     setSettingsModalOpen,

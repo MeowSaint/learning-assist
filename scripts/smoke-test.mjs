@@ -19,7 +19,6 @@ import path from 'node:path';
 import { DbService } from ${JSON.stringify(path.resolve('electron/services/dbService.ts'))};
 import { SecretStore } from ${JSON.stringify(path.resolve('electron/services/secretService.ts'))};
 import { AiService } from ${JSON.stringify(path.resolve('electron/services/ai/aiService.ts'))};
-import { htmlToClippedMarkdown, saveClippedMarkdown } from ${JSON.stringify(path.resolve('electron/services/webClipper.ts'))};
 import {
   buildFileTree,
   createFileEntry,
@@ -343,7 +342,7 @@ async function run() {
   const afterDeleteSnap = db.getPlannerSnapshot();
   assert.equal(afterDeleteSnap.tasks.filter((t) => t.projectId === proj.id).length, 0, 'CASCADE delete cleaned up project tasks');
 
-  // 13. Verify Phase 4: SecretStore encryption, settings validation, Bookmarks v3, WebClipper & Dual AI SSE
+  // 13. Verify Phase 4: SecretStore encryption, AI settings validation & Dual AI SSE
   const secretPathSafe = path.join(path.dirname(vault), 'secrets-safe.json');
   const xorAdapter = {
     isEncryptionAvailable: () => true,
@@ -367,39 +366,11 @@ async function run() {
   assert.equal(await fallbackStore.getSecret('magpie'), 'mp-token-abc12345');
 
   const clampedAiSettings = mergeAppSettings(DEFAULT_APP_SETTINGS, {
-    ai: { temperature: 99, maxTokens: 32, deepseekBaseUrl: 'http://127.0.0.1:9999/' },
-    browser: { clipsSubfolder: '../my_clips/' }
+    ai: { temperature: 99, maxTokens: 32, deepseekBaseUrl: 'http://127.0.0.1:9999/' }
   });
   assert.equal(clampedAiSettings.ai.temperature, 2);
   assert.equal(clampedAiSettings.ai.maxTokens, 256);
   assert.equal(clampedAiSettings.ai.deepseekBaseUrl, 'http://127.0.0.1:9999');
-
-  // Bookmarks CRUD (schema v3)
-  db.seedDefaultBookmarksIfEmpty();
-  const initBookmarks = db.listBookmarks();
-  assert.ok(initBookmarks.length >= 4, 'Default bookmarks seeded');
-  const addedBm = db.addBookmark('DeepSeek Docs', 'https://api-docs.deepseek.com');
-  assert.ok(db.listBookmarks().some((b) => b.id === addedBm.id));
-  db.deleteBookmark(addedBm.id);
-  assert.ok(!db.listBookmarks().some((b) => b.id === addedBm.id));
-
-  // Web Clipper HTML -> Markdown + FTS5 indexing
-  const sampleHtml = '<html><body><nav>Menu</nav><article><h1>光谱定理讲义</h1><p>实对称矩阵具有<b>正交</b>特征向量，详见 <a href="/paper.pdf">论文原文</a>。</p><pre><code class="language-python">import numpy as np\\nprint(1)</code></pre></article><footer>Copyright</footer></body></html>';
-  const clippedMd = htmlToClippedMarkdown(sampleHtml, {
-    title: '光谱定理讲义',
-    url: 'https://example.com/math/spectral',
-    clippedAt: '2026-12-03T10:00:00.000Z'
-  });
-  assert.ok(clippedMd.includes('source_url: https://example.com/math/spectral'));
-  assert.ok(clippedMd.includes('# 光谱定理讲义'));
-  assert.ok(clippedMd.includes('[论文原文](https://example.com/paper.pdf)'));
-  assert.ok(clippedMd.includes('\`\`\`python'));
-  assert.ok(!clippedMd.includes('Copyright'));
-  const savedClip = await saveClippedMarkdown(vault, 'clips', '光谱定理讲义', 'https://example.com/math/spectral', clippedMd);
-  assert.equal(savedClip.relPath, 'clips/光谱定理讲义.md');
-  await db.upsertFile(vault, savedClip.relPath);
-  const clipHits = db.search('光谱定理讲义');
-  assert.ok(clipHits.some((h) => h.relPath === savedClip.relPath), 'Clipped markdown indexed by FTS5');
 
   // Mock OpenAI-compatible server for DeepSeek (reasoner + cost) & Magpie (dynamic models + offline)
   const mockServer = http.createServer((req, res) => {

@@ -31,9 +31,6 @@ export const App: React.FC = () => {
     initApp,
     applyFsChange,
     handleAiStreamChunk,
-    applyBrowserTabs,
-    applyBrowserDownload,
-    handleBrowserSelectionAction,
     setLeftSidebarWidth,
     setRightSidebarWidth,
     setCommandPaletteOpen,
@@ -53,9 +50,6 @@ export const App: React.FC = () => {
       initApp: s.initApp,
       applyFsChange: s.applyFsChange,
       handleAiStreamChunk: s.handleAiStreamChunk,
-      applyBrowserTabs: s.applyBrowserTabs,
-      applyBrowserDownload: s.applyBrowserDownload,
-      handleBrowserSelectionAction: s.handleBrowserSelectionAction,
       setLeftSidebarWidth: s.setLeftSidebarWidth,
       setRightSidebarWidth: s.setRightSidebarWidth,
       setCommandPaletteOpen: s.setCommandPaletteOpen,
@@ -70,27 +64,12 @@ export const App: React.FC = () => {
       applyFsChange(ev.tree, ev.tagsByFile);
     });
     const unsubAi = window.learningAssist.ai.onStreamChunk(handleAiStreamChunk);
-    const unsubTabs = window.learningAssist.browser.onTabsChanged((payload) => {
-      applyBrowserTabs(payload.tabs, payload.activeTabId);
-    });
-    const unsubDl = window.learningAssist.browser.onDownloadUpdated(applyBrowserDownload);
-    const unsubSel = window.learningAssist.browser.onSelectionAction(handleBrowserSelectionAction);
 
     return () => {
       unsubFs();
       unsubAi();
-      unsubTabs();
-      unsubDl();
-      unsubSel();
     };
-  }, [
-    initApp,
-    applyFsChange,
-    handleAiStreamChunk,
-    applyBrowserTabs,
-    applyBrowserDownload,
-    handleBrowserSelectionAction
-  ]);
+  }, [initApp, applyFsChange, handleAiStreamChunk]);
 
   // Global keyboard shortcuts (Ctrl+K / Ctrl+P / Ctrl+, / F11 / Esc)
   useEffect(() => {

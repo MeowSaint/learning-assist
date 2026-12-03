@@ -1,8 +1,7 @@
 import React, { Suspense, useRef } from 'react';
-import { CalendarCheck, FileText, Globe, Plus, X } from 'lucide-react';
+import { CalendarCheck, FileText, Plus, X } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
 import {
-  BROWSER_TAB_ID,
   PLANNER_TAB_ID,
   useWorkspaceStore,
   type PaneId
@@ -10,9 +9,6 @@ import {
 import { MarkdownEditorPane } from '../editor/MarkdownEditorPane';
 import { GapResizer } from './GapResizer';
 
-const BrowserPane = React.lazy(() =>
-  import('../browser/BrowserPane').then((m) => ({ default: m.BrowserPane }))
-);
 const LatexEditorPane = React.lazy(() =>
   import('../editor/LatexEditorPane').then((m) => ({ default: m.LatexEditorPane }))
 );
@@ -98,24 +94,13 @@ const PaneCard: React.FC<PaneCardProps> = React.memo(({ paneId, style }) => {
             pane.tabs.map((tabPath) => {
               const selected = tabPath === activeTab;
               const isPlanner = tabPath === PLANNER_TAB_ID;
-              const isBrowser = tabPath === BROWSER_TAB_ID;
-              const fileName = isPlanner
-                ? '学习规划'
-                : isBrowser
-                  ? '内置浏览器'
-                  : tabPath.split('/').pop() ?? tabPath;
-              const dirty = !isPlanner && !isBrowser && Boolean(dirtyFiles[tabPath]);
+              const fileName = isPlanner ? '学习规划' : tabPath.split('/').pop() ?? tabPath;
+              const dirty = !isPlanner && Boolean(dirtyFiles[tabPath]);
               return (
                 <div
                   key={tabPath}
                   onClick={() => openFile(tabPath, { pane: paneId })}
-                  title={
-                    isPlanner
-                      ? '学习计划、看板、甘特图与进度诊断'
-                      : isBrowser
-                        ? '内置学习浏览器与 Web Clipper 网页剪藏'
-                        : tabPath
-                  }
+                  title={isPlanner ? '学习计划、看板、甘特图与进度诊断' : tabPath}
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-[7px] text-[12px] cursor-pointer shrink-0 transition-colors"
                   style={{
                     background: selected ? 'var(--surface)' : 'transparent',
@@ -127,8 +112,6 @@ const PaneCard: React.FC<PaneCardProps> = React.memo(({ paneId, style }) => {
                 >
                   {isPlanner ? (
                     <CalendarCheck size={12} className="shrink-0" />
-                  ) : isBrowser ? (
-                    <Globe size={12} className="shrink-0" />
                   ) : (
                     <FileText size={12} className="shrink-0" />
                   )}
@@ -176,10 +159,6 @@ const PaneCard: React.FC<PaneCardProps> = React.memo(({ paneId, style }) => {
       ) : activeTab === PLANNER_TAB_ID ? (
         <Suspense fallback={<PaneLoadingFallback label="学习规划工作台" />}>
           <PlannerPane paneId={paneId} />
-        </Suspense>
-      ) : activeTab === BROWSER_TAB_ID ? (
-        <Suspense fallback={<PaneLoadingFallback label="内置学习浏览器" />}>
-          <BrowserPane paneId={paneId} />
         </Suspense>
       ) : activeTab.toLowerCase().endsWith('.pdf') ? (
         <Suspense fallback={<PaneLoadingFallback label="PDF 阅读器" />}>

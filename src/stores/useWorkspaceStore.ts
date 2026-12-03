@@ -10,10 +10,6 @@ import type {
   AppInfo,
   AppSettings,
   AppSettingsPatch,
-  BrowserBookmark,
-  BrowserDownloadItem,
-  BrowserSelectionEvent,
-  BrowserTabState,
   CreateMilestoneInput,
   CreateProjectInput,
   CreateTaskInput,
@@ -43,7 +39,6 @@ import {
 } from '../utils/progressEngine';
 
 export const PLANNER_TAB_ID = '__planner__';
-export const BROWSER_TAB_ID = '__browser__';
 export type PaneId = 'left' | 'right';
 export type PlannerSubView = 'tree' | 'kanban' | 'gantt' | 'dashboard';
 
@@ -127,11 +122,6 @@ const DEFAULT_APP_SETTINGS: AppSettings = {
     maxTokens: 4096,
     systemPrompt:
       '你是 learningAssist 内置的学术与深度学习助手。请使用清晰的结构化 Markdown 与 LaTeX 数学公式（$...$ / $$...$$）作答，注重推导严谨性与可落地建议。'
-  },
-  browser: {
-    homeUrl: 'https://arxiv.org',
-    downloadSubfolder: 'resources',
-    clipsSubfolder: 'clips'
   }
 };
 
@@ -195,7 +185,6 @@ export interface WorkspaceStoreState {
   leftTab: LeftSidebarTab;
   rightTab: RightSidebarTab;
   commandPaletteOpen: boolean;
-  workspaceMenuOpen: boolean;
 
   // Panes & Tabs
   activePane: PaneId;
@@ -238,11 +227,6 @@ export interface WorkspaceStoreState {
   aiSelectionContext: { text: string; source: string } | null;
   aiDraftPrompt: string;
 
-  browserTabs: BrowserTabState[];
-  activeBrowserTabId: string | null;
-  browserBookmarks: BrowserBookmark[];
-  browserDownloads: BrowserDownloadItem[];
-
   // Toast
   toastMessage: string | null;
 
@@ -268,7 +252,6 @@ export interface WorkspaceStoreState {
   setLeftTab: (tab: LeftSidebarTab) => void;
   setRightTab: (tab: RightSidebarTab) => void;
   setCommandPaletteOpen: (open: boolean) => void;
-  setWorkspaceMenuOpen: (open: boolean) => void;
   setSettingsModalOpen: (open: boolean) => void;
   updateSettings: (patch: AppSettingsPatch) => Promise<void>;
   resetSettings: () => Promise<void>;
@@ -340,15 +323,6 @@ export interface WorkspaceStoreState {
   clearAiChat: () => void;
   handleAiStreamChunk: (chunk: AiStreamChunk) => void;
 
-  openBrowser: (url?: string, pane?: PaneId) => Promise<void>;
-  loadBrowserBookmarks: () => Promise<void>;
-  addBrowserBookmark: (title: string, url: string) => Promise<void>;
-  deleteBrowserBookmark: (id: string) => Promise<void>;
-  clipCurrentWebPage: (clipsDirRel?: string) => Promise<void>;
-  applyBrowserTabs: (tabs: BrowserTabState[], activeTabId: string | null) => void;
-  applyBrowserDownload: (item: BrowserDownloadItem) => void;
-  handleBrowserSelectionAction: (ev: BrowserSelectionEvent) => void;
-
   showToast: (msg: string) => void;
   persistPrefsSoon: () => void;
 }
@@ -360,28 +334,18 @@ function hydrateResult(
 ) {
   const existingSet = new Set(flattenFiles(res.tree));
   const filterExisting = (tabs: string[]) =>
-    tabs.filter((t) => t === PLANNER_TAB_ID || t === BROWSER_TAB_ID || existingSet.has(t));
+    tabs.filter((t) => t === PLANNER_TAB_ID || existingSet.has(t));
 
   const leftTabs = filterExisting(res.prefs.panes?.left?.tabs ?? []);
   const rightTabs = filterExisting(res.prefs.panes?.right?.tabs ?? []);
 
   let leftActive = res.prefs.panes?.left?.activeTab ?? null;
-  if (
-    leftActive &&
-    leftActive !== PLANNER_TAB_ID &&
-    leftActive !== BROWSER_TAB_ID &&
-    !existingSet.has(leftActive)
-  ) {
+  if (leftActive && leftActive !== PLANNER_TAB_ID && !existingSet.has(leftActive)) {
     leftActive = leftTabs[0] ?? null;
   }
 
   let rightActive = res.prefs.panes?.right?.activeTab ?? null;
-  if (
-    rightActive &&
-    rightActive !== PLANNER_TAB_ID &&
-    rightActive !== BROWSER_TAB_ID &&
-    !existingSet.has(rightActive)
-  ) {
+  if (rightActive && rightActive !== PLANNER_TAB_ID && !existingSet.has(rightActive)) {
     rightActive = rightTabs[0] ?? null;
   }
 
@@ -448,7 +412,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   leftTab: 'files',
   rightTab: 'outline',
   commandPaletteOpen: false,
-  workspaceMenuOpen: false,
 
   activePane: 'left',
   panes: {
@@ -502,11 +465,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   aiSelectionContext: null,
   aiDraftPrompt: '',
 
-  browserTabs: [],
-  activeBrowserTabId: null,
-  browserBookmarks: [],
-  browserDownloads: [],
-
   toastMessage: null,
 
   initApp: async () => {
@@ -554,7 +512,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       const info = await window.learningAssist.workspace.getAppInfo();
       set({ appInfo: info });
       await get().loadPlanner();
-      await get().loadBrowserBookmarks();
       get().showToast(`已打开工作区：${res.rootPath}`);
     } finally {
       set({ loadingWorkspace: false });
@@ -598,11 +555,7 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       plannerSnapshot: EMPTY_PLANNER_SNAPSHOT,
       activeProjectId: null,
       focusedTaskId: null,
-      pomoRunning: false,
-      browserTabs: [],
-      activeBrowserTabId: null,
-      browserBookmarks: [],
-      browserDownloads: []
+      pomoRunning: false
     });
     get().showToast('已返回初始欢迎页');
   },
@@ -616,7 +569,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
         const info = await window.learningAssist.workspace.getAppInfo();
         set({ appInfo: info });
         await get().loadPlanner();
-        await get().loadBrowserBookmarks();
         get().showToast('已生成并打开示例学习工作区！');
       }
     } finally {
@@ -757,7 +709,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
   setLeftTab: (tab) => set({ leftTab: tab, leftCollapsed: false }),
   setRightTab: (tab) => set({ rightTab: tab, rightCollapsed: false }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
-  setWorkspaceMenuOpen: (open) => set({ workspaceMenuOpen: open }),
   setActivePane: (pane) => set({ activePane: pane }),
 
   openFile: (relPath, opts) => {
@@ -1481,111 +1432,6 @@ export const useWorkspaceStore = create<WorkspaceStoreState>((set, get) => ({
       flush();
     } else if (aiFlushRaf === null) {
       aiFlushRaf = requestAnimationFrame(flush);
-    }
-  },
-
-  openBrowser: async (url, pane) => {
-    const state = get();
-    let targetPane: PaneId | null = null;
-    if (state.panes.left.tabs.includes(BROWSER_TAB_ID)) {
-      targetPane = 'left';
-    } else if (state.splitEnabled && state.panes.right.tabs.includes(BROWSER_TAB_ID)) {
-      targetPane = 'right';
-    }
-
-    if (targetPane) {
-      set({
-        activePane: targetPane,
-        panes: {
-          ...state.panes,
-          [targetPane]: { ...state.panes[targetPane], activeTab: BROWSER_TAB_ID }
-        }
-      });
-    } else {
-      const chosenPane = pane ?? state.activePane;
-      const cur = state.panes[chosenPane];
-      const nextTabs = cur.tabs.includes(BROWSER_TAB_ID) ? cur.tabs : [...cur.tabs, BROWSER_TAB_ID];
-      set({
-        splitEnabled: chosenPane === 'right' ? true : state.splitEnabled,
-        activePane: chosenPane,
-        panes: {
-          ...state.panes,
-          [chosenPane]: { tabs: nextTabs, activeTab: BROWSER_TAB_ID }
-        }
-      });
-    }
-
-    get().persistPrefsSoon();
-    if (get().browserBookmarks.length === 0) {
-      void get().loadBrowserBookmarks();
-    }
-    const existing = await window.learningAssist.browser.getTabs();
-    set({ browserTabs: existing.tabs, activeBrowserTabId: existing.activeTabId });
-    if (url) {
-      await window.learningAssist.browser.createTab(url);
-    } else if (existing.tabs.length === 0) {
-      await window.learningAssist.browser.createTab(get().settings.browser.homeUrl);
-    }
-  },
-
-  loadBrowserBookmarks: async () => {
-    try {
-      const list = await window.learningAssist.browser.listBookmarks();
-      set({ browserBookmarks: list });
-    } catch {
-      // workspace may not be open
-    }
-  },
-
-  addBrowserBookmark: async (title, url) => {
-    await window.learningAssist.browser.addBookmark(title, url);
-    await get().loadBrowserBookmarks();
-    get().showToast(`已收藏书签：${title}`);
-  },
-
-  deleteBrowserBookmark: async (id) => {
-    await window.learningAssist.browser.deleteBookmark(id);
-    await get().loadBrowserBookmarks();
-  },
-
-  clipCurrentWebPage: async (clipsDirRel) => {
-    const res = await window.learningAssist.browser.clipPage(
-      clipsDirRel ?? get().settings.browser.clipsSubfolder
-    );
-    await get().refreshTree();
-    const otherPane: PaneId = get().activePane === 'left' ? 'right' : 'left';
-    get().openFile(res.relPath, { pane: otherPane });
-    get().showToast(`已剪藏并归档到 ${res.relPath}`);
-  },
-
-  applyBrowserTabs: (tabs, activeTabId) => set({ browserTabs: tabs, activeBrowserTabId: activeTabId }),
-
-  applyBrowserDownload: (item) => {
-    set((s) => {
-      const idx = s.browserDownloads.findIndex((d) => d.id === item.id);
-      const next = [...s.browserDownloads];
-      if (idx === -1) {
-        next.unshift(item);
-      } else {
-        next[idx] = item;
-      }
-      return { browserDownloads: next.slice(0, 30) };
-    });
-    if (item.state === 'completed') {
-      void get().refreshTree();
-      get().showToast(`已下载至工作区：${item.saveRelPath}`);
-    }
-  },
-
-  handleBrowserSelectionAction: (ev) => {
-    if (ev.action === 'ask-ai') {
-      get().askAiWithSelection(
-        ev.text,
-        `网页: ${ev.title} (${ev.url})`,
-        '请精讲并解析我从网页中选中的这段内容：'
-      );
-    } else {
-      get().insertQuoteIntoNote(`\n> 摘自 [${ev.title}](${ev.url})：\n> ${ev.text}\n`);
     }
   },
 

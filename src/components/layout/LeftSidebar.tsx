@@ -19,11 +19,7 @@ import {
   X
 } from 'lucide-react';
 import { useShallow } from 'zustand/react/shallow';
-import {
-  BROWSER_TAB_ID,
-  PLANNER_TAB_ID,
-  useWorkspaceStore
-} from '../../stores/useWorkspaceStore';
+import { PLANNER_TAB_ID, useWorkspaceStore } from '../../stores/useWorkspaceStore';
 import type { FileNode, LeftSidebarTab, SearchHit, TagInfo } from '../../types/ipc';
 import { calculateProjectProgress, type ProgressHealthGrade } from '../../utils/progressEngine';
 
@@ -138,8 +134,7 @@ export const LeftSidebar: React.FC = () => {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [taggedFiles, setTaggedFiles] = useState<string[]>([]);
 
-  const activeFile =
-    rawActiveTab === PLANNER_TAB_ID || rawActiveTab === BROWSER_TAB_ID ? null : rawActiveTab;
+  const activeFile = rawActiveTab === PLANNER_TAB_ID ? null : rawActiveTab;
 
   const activeProject = useMemo(
     () =>
