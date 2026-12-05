@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, net, protocol, safeStorage, shell } from 'electron';
 import type { FSWatcher } from 'chokidar';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -331,6 +332,7 @@ async function openWorkspaceInternal(
 }
 
 function createMainWindow(backgroundColor: string): void {
+  const iconPath = path.join(__dirname, '..', 'build', 'icon.png');
   mainWindow = new BrowserWindow({
     width: 1440,
     height: 900,
@@ -338,6 +340,7 @@ function createMainWindow(backgroundColor: string): void {
     minHeight: 640,
     frame: false,
     title: 'learningAssist',
+    icon: fsSync.existsSync(iconPath) ? iconPath : undefined,
     backgroundColor,
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -346,6 +349,8 @@ function createMainWindow(backgroundColor: string): void {
       sandbox: true
     }
   });
+  mainWindow.setMenuBarVisibility(false);
+  mainWindow.removeMenu();
 
   mainWindow.on('maximize', () => {
     mainWindow?.webContents.send('window:maximized-changed', true);
@@ -675,39 +680,51 @@ function registerIpcHandlers(): void {
   });
 }
 
-app.whenReady().then(async () => {
-  protocol.handle('la-asset', (request) => {
-    if (!currentWorkspaceRoot) {
-      return new Response('Workspace not open', { status: 404 });
-    }
-    try {
-      const url = new URL(request.url);
-      const rawPath = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
-      const abs = resolveSafePath(currentWorkspaceRoot, rawPath);
-      return net.fetch(pathToFileURL(abs).toString());
-    } catch {
-      return new Response('Forbidden', { status: 403 });
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
     }
   });
 
-  const startupSettings = await loadAppSettings(getAppSettingsPath());
-  cachedSettings = startupSettings;
-  secretStore = new SecretStore(getAppSecretsPath(), safeStorage);
-  aiService = new AiService(secretStore);
+  app.whenReady().then(async () => {
+    protocol.handle('la-asset', (request) => {
+      if (!currentWorkspaceRoot) {
+        return new Response('Workspace not open', { status: 404 });
+      }
+      try {
+        const url = new URL(request.url);
+        const rawPath = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
+        const abs = resolveSafePath(currentWorkspaceRoot, rawPath);
+        return net.fetch(pathToFileURL(abs).toString());
+      } catch {
+        return new Response('Forbidden', { status: 403 });
+      }
+    });
 
-  registerIpcHandlers();
-  const bg =
-    startupSettings.appearance.customCanvasColor ??
-    THEME_CANVAS_COLORS[startupSettings.appearance.themeId] ??
-    '#131629';
-  createMainWindow(bg);
+    const startupSettings = await loadAppSettings(getAppSettingsPath());
+    cachedSettings = startupSettings;
+    secretStore = new SecretStore(getAppSecretsPath(), safeStorage);
+    aiService = new AiService(secretStore);
 
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow(bg);
-    }
+    registerIpcHandlers();
+    const bg =
+      startupSettings.appearance.customCanvasColor ??
+      THEME_CANVAS_COLORS[startupSettings.appearance.themeId] ??
+      '#131629';
+    createMainWindow(bg);
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow(bg);
+      }
+    });
   });
-});
+}
 
 app.on('window-all-closed', async () => {
   if (workspaceWatcher) {
